@@ -9,7 +9,7 @@ try { importScripts('recordatorio.js'); } catch (e) { /* sin recordatorio, pero 
 const R = self.MiAventuraRecordatorio;
 
 const PREFIX = 'mi-aventura-';
-const VERSION = PREFIX + 'v11'; // mantener igual que APP_VERSION en app.js
+const VERSION = PREFIX + 'v12'; // mantener igual que APP_VERSION en app.js
 const SHELL = [
   './',
   'index.html',
@@ -28,10 +28,11 @@ const SHELL = [
 
 /* ---------- recordatorio tras varios días sin apuntar nada ---------- */
 async function remind(test) {
-  const idle = test ? 0 : R.due(await R.load());
+  const s = await R.load();
+  const idle = test ? 0 : R.due(s);
   if (!test && !idle) return;
   await self.registration.showNotification('Mi aventura', {
-    body: test ? `Prueba: así te avisaré cuando pasen ${R.DAYS} días sin apuntar nada.` : R.text(idle),
+    body: test ? `Prueba: así te avisaré cuando pasen ${R.describe(R.hoursOf(s))} sin apuntar nada.` : R.text(idle),
     tag: R.TAG,
     icon: 'icons/icon-192.png',
     badge: 'icons/badge-96.png',

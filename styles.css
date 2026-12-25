@@ -1065,15 +1065,32 @@ dialog::backdrop { background: rgba(22, 14, 6, .45); -webkit-backdrop-filter: bl
 .reminder-box .btn { padding: 8px 14px; font-size: .85rem; background: var(--surface); }
 .reminder-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .reminder-actions:empty { display: none; }
-.reminder-time { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .9rem; font-weight: 600; }
-.reminder-time input {
+.reminder-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; font-size: .9rem; font-weight: 600; }
+.hours-field { display: inline-flex; align-items: center; gap: 6px; }
+.hours-field input {
+  width: 4.6em;
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
   color: var(--ink);
-  font: 600 .9rem/1.2 var(--font-body);
+  font: 700 .95rem/1.2 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
+.hours-field input:focus { border-color: var(--accent); outline: none; }
+.hours-presets { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+.hours-presets button {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 600 .8rem/1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.hours-presets button.on { border-color: var(--accent); background: var(--accent); color: #fff; }
 a.menu-item { color: inherit; text-decoration: none; }
 .version-line { margin: 0; font-weight: 600; }
 .sync-state { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }

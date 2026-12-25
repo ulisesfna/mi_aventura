@@ -1677,11 +1677,11 @@
   }
 
   /* ---------- recordatorio ---------- */
-  const APP_VERSION = 'v11'; // mantener igual que VERSION en sw.js
+  const APP_VERSION = 'v12'; // mantener igual que VERSION en sw.js
   const R = window.MiAventuraRecordatorio;
   const REMINDER_MSG = {
-    off: `Te llegará una notificación si pasan ${R.DAYS} días sin que apuntes nada.`,
-    ok: 'Activado. Android lo comprueba en segundo plano un par de veces al día y solo avisa entre las 9:00 y las 22:00.',
+    off: 'Te llegará una notificación si pasan esas horas sin que apuntes nada (nunca entre la 1:00 y las 8:00).',
+    ok: 'Activado. Android lo comprueba en segundo plano un par de veces al día, así que puede llegar unas horas tarde. Nunca avisa entre la 1:00 y las 8:00.',
     install: 'Casi listo: para que avise con la app cerrada, instálala desde Chrome (menú ⋮ → «Instalar aplicación») y ábrela desde su icono.',
     unsupported: 'Este navegador no puede avisar con la app cerrada. Funciona en Chrome para Android con la app instalada.',
     blocked: 'Las notificaciones están bloqueadas para este sitio. Permítelas en los ajustes de Chrome (el permiso es común a tus apps de github.io).',
@@ -1731,9 +1731,16 @@
     if (!NATIVE) return null;
     const s = await R.load();
     const at = R.nextAt(s);
+    const h = R.hoursOf(s);
     try {
+      // desde + cadaHoras: la app nativa encadena los siguientes avisos con la misma cuenta.
+      // dias, cadaDias y plantilla solo los usa una app nativa antigua.
       return await Nativo.aviso.programar(at
-        ? { at, dias: R.daysBetween(s.lastActivity, at), cadaDias: R.DAYS, titulo: 'Mi aventura', plantilla: R.TEMPLATE }
+        ? {
+          at, desde: s.lastActivity, cadaHoras: h, titulo: 'Mi aventura',
+          dias: Math.max(1, Math.round((at - s.lastActivity) / 864e5)), cadaDias: Math.max(1, Math.round(h / 24)),
+          plantilla: 'Llevas %d días sin apuntar nada. ¿Ha pasado algo que merezca quedarse?',
+        }
         : { at: 0 });
     } catch (e) {
       return null;
@@ -1758,8 +1765,7 @@
     $('#reminder-toggle').checked = !!s.enabled;
     $('#reminder-test').hidden = !s.enabled;
     $('#reminder-test-later').hidden = !s.enabled;
-    $('#reminder-time-wrap').hidden = !s.enabled;
-    $('#reminder-time').value = s.hora || R.HOUR;
+    renderHours(s);
     let text = msg;
     if (!text) {
       if (!s.enabled) text = REMINDER_MSG.off;
@@ -1787,11 +1793,29 @@
     }
   });
 
-  $('#reminder-time').addEventListener('change', async (ev) => {
-    if (!/^\d{2}:\d{2}$/.test(ev.target.value)) return;
-    await R.update({ hora: ev.target.value });
-    await scheduleNative();
+  // Cada cuántas horas sin apuntar nada: campo libre (12–720) y botones rápidos
+  function renderHours(s) {
+    const h = R.hoursOf(s);
+    if (document.activeElement !== $('#reminder-hours')) $('#reminder-hours').value = h;
+    for (const b of $$('#reminder-presets button')) b.classList.toggle('on', +b.dataset.h === h);
+  }
+  async function setHours(v) {
+    const h = Math.round(+v);
+    if (!(h >= R.MIN_H && h <= R.MAX_H)) {
+      toast(`Elige entre ${R.MIN_H} y ${R.MAX_H} horas`);
+      renderHours(await R.load());
+      return;
+    }
+    // lastNotified a 0: con el nuevo plazo se vuelve a contar desde lo último que apuntaste
+    await R.update({ horas: h, lastNotified: 0 });
+    if (NATIVE) await scheduleNative();
     renderReminder();
+  }
+  $('#reminder-hours').addEventListener('change', (ev) => setHours(ev.target.value));
+  $('#reminder-hours').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); } });
+  $('#reminder-presets').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-h]');
+    if (b) { $('#reminder-hours').value = b.dataset.h; setHours(b.dataset.h); }
   });
 
   $('#reminder-test-later').addEventListener('click', async () => {
@@ -1820,6 +1844,7 @@
     const s = await R.load();
     $('#reminder-toggle').checked = !!s.enabled;
     $('#reminder-test').hidden = !s.enabled;
+    renderHours(s);
     let state = override || 'off';
     if (!override && s.enabled) {
       state = !('Notification' in window) ? 'unsupported'
@@ -1833,7 +1858,7 @@
     if (NATIVE) {
       const s = await R.load();
       await R.update(ev.target.checked
-        ? { enabled: true, lastActivity: s.lastActivity || Date.now(), hora: s.hora || R.HOUR }
+        ? { enabled: true, lastActivity: s.lastActivity || Date.now() }
         : { enabled: false });
       if (ev.target.checked) await nativePermission();
       await scheduleNative();
@@ -1876,7 +1901,7 @@
   $('#reminder-test').addEventListener('click', async () => {
     const out = $('#reminder-status');
     if (NATIVE) {
-      await Nativo.aviso.probar({ segundos: 0, titulo: 'Mi aventura', texto: `Prueba: así te avisaré cuando pasen ${R.DAYS} días sin apuntar nada.` });
+      await Nativo.aviso.probar({ segundos: 0, titulo: 'Mi aventura', texto: `Prueba: así te avisaré cuando pasen ${R.describe(R.hoursOf(await R.load()))} sin apuntar nada.` });
       out.textContent = 'Aviso enviado. Si no lo ves, abre «Diagnóstico» y revisa lo que salga en rojo.';
       renderDiagnostics();
       return;
@@ -1895,7 +1920,7 @@
       // y el aviso de prueba se muestra directamente desde la página.
       reg.update().catch(() => {});
       try {
-        await reg.showNotification('Mi aventura', { body: `Prueba: así te avisaré cuando pasen ${R.DAYS} días sin apuntar nada.`, tag: R.TAG, icon: 'icons/icon-192.png' });
+        await reg.showNotification('Mi aventura', { body: `Prueba: así te avisaré cuando pasen ${R.describe(R.hoursOf(await R.load()))} sin apuntar nada.`, tag: R.TAG, icon: 'icons/icon-192.png' });
         out.textContent = 'El móvil tenía una versión antigua de la app en segundo plano (por eso no avisaba). Ya se está actualizando: cierra la app del todo y vuelve a abrirla.';
       } catch (e) {
         out.textContent = `El aviso ha fallado: ${e.message || e}`;

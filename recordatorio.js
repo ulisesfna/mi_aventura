@@ -9,9 +9,11 @@ self.MiAventuraRecordatorio = (() => {
   const DB = 'mi-aventura';
   const STORE = 'kv';
   const KEY = 'recordatorio';
-  const DAYS = 3;
-  const DAY = 864e5;
-  const QUIET = [9, 22]; // solo avisa entre las 9:00 y las 22:00
+  const HOURS = 72; // por defecto: 3 días
+  const MIN_H = 12;
+  const MAX_H = 720;
+  const HOUR_MS = 36e5;
+  const QUIET = [1, 8]; // de madrugada (de 1:00 a 8:00) no avisa
 
   let dbp = null;
   const open = () => dbp || (dbp = new Promise((resolve, reject) => {
@@ -39,37 +41,51 @@ self.MiAventuraRecordatorio = (() => {
     return next;
   }
 
-  // Días de calendario entre dos instantes (lunes → jueves = 3)
-  const midnight = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-  const daysBetween = (a, b) => Math.round((midnight(b) - midnight(a)) / DAY);
+  // Cada cuántas horas sin apuntar nada se avisa (lo eliges en el menú)
+  const hoursOf = (s) => {
+    const h = Math.round(+s.horas);
+    return h >= MIN_H && h <= MAX_H ? h : HOURS;
+  };
 
-  // Devuelve los días sin apuntar nada si toca avisar ahora; 0 si no.
-  function due(s, now = Date.now()) {
-    if (!s.enabled || !s.lastActivity) return 0;
-    const idle = daysBetween(s.lastActivity, now);
-    if (idle < DAYS) return 0;
-    // Si ya avisamos después de tu última entrada, se repite cada DAYS días
-    if (s.lastNotified > s.lastActivity && daysBetween(s.lastNotified, now) < DAYS) return 0;
-    const h = new Date(now).getHours();
-    if (h < QUIET[0] || h >= QUIET[1]) return 0;
-    return idle;
-  }
-
-  const TEMPLATE = 'Llevas %d días sin apuntar nada. ¿Ha pasado algo que merezca quedarse?';
-  const text = (idle) => TEMPLATE.replace('%d', idle);
-
-  // App de Android: el aviso se programa a una hora fija (por defecto las 20:00) del día
-  // en que se cumplen DAYS días sin apuntar nada, y se repite cada DAYS días.
-  const HOUR = '20:00';
-  function nextAt(s, now = Date.now()) {
-    if (!s.enabled || !s.lastActivity) return 0;
-    const [h, m] = (s.hora || HOUR).split(':').map(Number);
-    const d = new Date(midnight(s.lastActivity));
-    d.setDate(d.getDate() + DAYS);
-    d.setHours(h || 0, m || 0, 0, 0);
-    while (d.getTime() <= now) d.setDate(d.getDate() + DAYS);
+  // De madrugada no se avisa: lo que caiga entre la 1:00 y las 8:00 pasa a las 8:00
+  const asleep = (h) => h >= QUIET[0] && h < QUIET[1];
+  function awake(t) {
+    const d = new Date(t);
+    if (!asleep(d.getHours())) return t;
+    d.setHours(QUIET[1], 0, 0, 0);
     return d.getTime();
   }
 
-  return { TAG, DAYS, HOUR, TEMPLATE, load, update, due, text, nextAt, daysBetween };
+  // Primer aviso después de `after`: se cumplen las horas desde lo último que apuntaste
+  // (y se repite cada tantas horas mientras sigas sin apuntar nada). La app de Android
+  // (Recordatorio.java) calcula lo mismo para encadenar los avisos con la app cerrada.
+  function nextAfter(s, after) {
+    if (!s.enabled || !s.lastActivity) return 0;
+    const step = hoursOf(s) * HOUR_MS;
+    let k = Math.max(1, Math.floor((after - s.lastActivity) / step));
+    let t = awake(s.lastActivity + k * step);
+    while (t <= after) t = awake(s.lastActivity + ++k * step);
+    return t;
+  }
+  const nextAt = (s, now = Date.now()) => nextAfter(s, now);
+
+  // Web: devuelve las horas sin apuntar nada si toca avisar ahora; 0 si no.
+  function due(s, now = Date.now()) {
+    if (!s.enabled || !s.lastActivity) return 0;
+    if (asleep(new Date(now).getHours())) return 0;
+    const from = s.lastNotified > s.lastActivity ? s.lastNotified : s.lastActivity;
+    if (now < nextAfter(s, from)) return 0;
+    return Math.max(1, Math.floor((now - s.lastActivity) / HOUR_MS));
+  }
+
+  // «72 horas (3 días)», «60 horas»: para los textos del menú
+  const describe = (h) => (h % 24 ? `${h} horas` : `${h} horas (${h === 24 ? '1 día' : `${h / 24} días`})`);
+  // Texto del aviso según las horas que han pasado de verdad
+  function text(idle) {
+    const d = Math.floor(idle / 24);
+    const span = idle < 48 ? `${idle} horas` : idle % 24 ? `más de ${d} días` : `${d} días`;
+    return `Llevas ${span} sin apuntar nada. ¿Ha pasado algo que merezca quedarse?`;
+  }
+
+  return { TAG, HOURS, MIN_H, MAX_H, QUIET, load, update, due, text, describe, hoursOf, nextAt };
 })();

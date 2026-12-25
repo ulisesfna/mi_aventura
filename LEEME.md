@@ -41,7 +41,7 @@ Funciona sin conexión. La primera vez, importa tu `.docx` desde el menú ⋯ �
 
 ## Recordatorio
 
-En ⋯ → «Recordatorio» puedes activar un aviso si pasan 3 días sin apuntar nada (por ejemplo, si lo último lo apuntaste un lunes, avisa el jueves). Si sigues sin apuntar, se repite cada 3 días. Solo avisa entre las 9:00 y las 22:00, y al tocarlo se abre el editor de hoy.
+En ⋯ → «Recordatorio» puedes activar un aviso si pasa un tiempo sin apuntar nada. **Tú eliges cuántas horas** (de 12 a 720; botones rápidos de 24, 48, 60, 72, 96 h y 1 semana; por defecto 72 h). Se cuenta desde la última vez que guardaste algo: con 60 h, si apuntas el lunes a las 15:00, avisa el jueves a las 3:00… pero de madrugada no molesta, así que llega a las 8:00. Si sigues sin apuntar, se repite cada tantas horas. Nunca avisa entre la 1:00 y las 8:00, y al tocarlo se abre el editor de hoy.
 
 Para que llegue con la app cerrada:
 
@@ -65,7 +65,7 @@ Usa **tu servidor de Cloudflare del Calendario** (no hay que tocar nada allí): 
 
 ## App de Android (APK)
 
-Igual que el Calendario: GitHub fabrica la app sola cada vez que subes cambios y la deja en **Releases**. Dentro de la APK el recordatorio es una **alarma del propio móvil**: llega a su hora (por defecto a las 20:00) aunque la app esté cerrada, sin depender de Chrome.
+Igual que el Calendario: GitHub fabrica la app sola cada vez que subes cambios y la deja en **Releases**. Dentro de la APK el recordatorio es una **alarma del propio móvil**: llega justo al cumplirse las horas que elijas aunque la app esté cerrada, sin depender de Chrome.
 
 Enlace fijo de descarga: **`https://github.com/TU-USUARIO/TU-REPOSITORIO/releases/latest/download/MiAventura.apk`** (en la versión web también aparece en ⋯ → «App de Android»).
 

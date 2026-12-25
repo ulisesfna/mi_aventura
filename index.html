@@ -180,8 +180,19 @@
     <div class="menu-group">
       <h3>Recordatorio</h3>
       <div class="reminder-box">
-        <label class="switch"><input type="checkbox" id="reminder-toggle"><span class="switch-ui"></span>Avisarme si pasan 3 días sin apuntar nada</label>
-        <label class="reminder-time" id="reminder-time-wrap" hidden>Hora del aviso <input type="time" id="reminder-time" value="20:00"></label>
+        <label class="switch"><input type="checkbox" id="reminder-toggle"><span class="switch-ui"></span>Avisarme si paso un tiempo sin apuntar nada</label>
+        <div class="reminder-hours" id="reminder-hours-wrap">
+          <label for="reminder-hours">Avisar al cabo de</label>
+          <span class="hours-field"><input type="number" id="reminder-hours" min="12" max="720" step="1" inputmode="numeric" value="72"> horas</span>
+          <div class="hours-presets" id="reminder-presets">
+            <button type="button" data-h="24">24 h</button>
+            <button type="button" data-h="48">48 h</button>
+            <button type="button" data-h="60">60 h</button>
+            <button type="button" data-h="72">72 h</button>
+            <button type="button" data-h="96">96 h</button>
+            <button type="button" data-h="168">1 semana</button>
+          </div>
+        </div>
         <p class="reminder-status" id="reminder-status"></p>
         <div class="reminder-actions">
           <button type="button" class="btn btn-ghost" id="reminder-test" hidden>Probar el aviso</button>
