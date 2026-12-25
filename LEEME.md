@@ -25,6 +25,18 @@ En el diario aparece detrás del plan con un icono. Toca un nombre o un sitio pa
 
 Al escribir, debajo del plan salen botones **Con quién** y **Dónde**, y luego los nombres que ya usas para no escribirlos distinto cada vez. Si una persona aparece con dos nombres (p. ej. «Emm» y «Emma»), en su ficha → **Cambiar el nombre o juntar** lo corrige en todos los días (con opción de deshacer).
 
+## Si se cierra sin guardar
+
+Lo que escribes en el editor se guarda solo como **borrador** en ese dispositivo. Si se cierra sin querer (la ✕, el botón atrás, un toque fuera o Android cerrando la app), aparece como «Sin guardar» junto a la marca de hoy, con **Seguir** o **Descartar**; también vuelve al abrir ese día. **Cancelar** sí lo descarta, con unos segundos para recuperarlo. Los borradores no se sincronizan ni van en la copia de seguridad.
+
+## Tu año en imágenes
+
+En **Resumen** → **Tu año en imágenes** (o **Todos los años en imágenes**) se crean unas láminas verticales, del tamaño de las historias, para compartirlas o guardarlas sueltas o todas juntas. Con «Mostrar nombres de personas» apagado salen solo las iniciales y «Una casa» en vez de «Casa de Lau» (los nombres de los viajes y de los demás sitios sí salen). Se dibujan en el dispositivo; no se envía nada.
+
+## Tal día como hoy (app de Android)
+
+En ⋯ → «Tal día como hoy» puedes activar un aviso, a la hora que elijas (por defecto a las 10:00), los días en que otros años apuntaste algo: «Hace 2 años: Cena🍕 w/ Pau». Al tocarlo se abre ese día en el diario. Los días sin recuerdos no avisa.
+
 ## Usarla en el ordenador
 
 Haz doble clic en `index.html` y ya funciona. Los recuerdos se guardan en ese navegador.

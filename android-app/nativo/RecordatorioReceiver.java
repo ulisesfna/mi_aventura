@@ -18,9 +18,14 @@ public class RecordatorioReceiver extends BroadcastReceiver {
             Actualizar.resultado(ctx, intent);
             return;
         }
+        if (Recuerdos.DISPARAR.equals(accion)) {
+            Recuerdos.disparar(ctx);
+            return;
+        }
         if (!Recordatorio.DISPARAR.equals(accion)) {
             // Arranque del móvil, app actualizada o permiso de alarmas exactas concedido
             Recordatorio.reprogramar(ctx);
+            Recuerdos.reprogramar(ctx);
             if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(accion)) Actualizar.trasActualizar(ctx);
             return;
         }

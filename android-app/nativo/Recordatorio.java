@@ -34,7 +34,7 @@ final class Recordatorio {
     static final int ID_PRUEBA = 2;
 
     private static final String PREFS = "recordatorio";
-    private static final int COLOR = 0xFFD35A35;
+    static final int COLOR = 0xFFD35A35;
 
     /** La app se abrió desde el aviso: al arrancar, ir directamente al editor de hoy */
     static volatile boolean abrirNuevo = false;
@@ -92,9 +92,12 @@ final class Recordatorio {
     }
 
     private static void poner(Context ctx, int codigo, JSONObject a) {
+        alarma(ctx, a.optLong("at"), pendiente(ctx, codigo, a));
+    }
+
+    /** Alarma exacta si Android lo permite; si no, aproximada */
+    static void alarma(Context ctx, long cuando, PendingIntent pi) {
         AlarmManager am = ctx.getSystemService(AlarmManager.class);
-        long cuando = a.optLong("at");
-        PendingIntent pi = pendiente(ctx, codigo, a);
         try {
             if (exactasPermitidas(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
             else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
@@ -209,10 +212,16 @@ final class Recordatorio {
 
     /** Abre la app; con `nuevo`, directamente en el editor de hoy */
     static PendingIntent abrirApp(Context ctx, int codigo, boolean nuevo) {
+        return abrirApp(ctx, codigo, nuevo, null);
+    }
+
+    /** Con `dia`, enseña ese día en el diario (ver Recuerdos.java) */
+    static PendingIntent abrirApp(Context ctx, int codigo, boolean nuevo, String dia) {
         Intent i = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
         if (i == null) i = new Intent(ctx, MainActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         if (nuevo) i.putExtra(EXTRA_NUEVO, true);
+        if (dia != null) i.putExtra(Recuerdos.EXTRA_DIA, dia);
         return PendingIntent.getActivity(ctx, codigo, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 

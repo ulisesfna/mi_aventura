@@ -25,5 +25,9 @@ public class MainActivity extends BridgeActivity {
             i.removeExtra(Recordatorio.EXTRA_NUEVO);
             Recordatorio.abrirNuevo = true;
         }
+        if (i != null && !repetido && i.hasExtra(Recuerdos.EXTRA_DIA)) {
+            Recuerdos.abrirDia = i.getStringExtra(Recuerdos.EXTRA_DIA);
+            i.removeExtra(Recuerdos.EXTRA_DIA);
+        }
     }
 }

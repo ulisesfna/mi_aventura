@@ -4,6 +4,7 @@
 
   const KEY = 'mi-aventura:data';
   const PREFS_KEY = 'mi-aventura:prefs';
+  const DRAFTS_KEY = 'mi-aventura:borradores';
   const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
   const MONTHS_SHORT = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const WD = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -120,6 +121,7 @@
 
   function persist() {
     cache = {};
+    scheduleMemoriesSoon();
     try { localStorage.setItem(KEY, JSON.stringify(data)); }
     catch (e) { toast('No se ha podido guardar en este dispositivo'); }
   }
@@ -382,11 +384,11 @@
   const fullIndex = () => memo('index', () => buildIndex(allKeys()));
 
   const hue = (key) => { let h = 7; for (const c of key) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
-  function avatarHTML(name, key, cls = '') {
+  function initials(name) {
     const ws = name.split(/\s+/).filter(Boolean);
-    const ini = ws.length > 1 && /^\p{Lu}/u.test(ws[1]) ? ws[0][0] + ws[1][0] : [...name][0] || '?';
-    return `<span class="av ${cls}" style="--h:${hue(key)}" aria-hidden="true">${esc(ini.toUpperCase())}</span>`;
+    return (ws.length > 1 && /^\p{Lu}/u.test(ws[1]) ? ws[0][0] + ws[1][0] : [...name][0] || '?').toUpperCase();
   }
+  const avatarHTML = (name, key, cls = '') => `<span class="av ${cls}" style="--h:${hue(key)}" aria-hidden="true">${esc(initials(name))}</span>`;
   const placeIcoHTML = (home, cls = '') => `<span class="av av-place ${cls}" aria-hidden="true">${icon(home ? 'home' : 'pin')}</span>`;
   const listJoin = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1]);
 
@@ -444,7 +446,7 @@
     const keys = yearKeys(year);
     let html = onThisDayHTML();
     if (!keys.length) {
-      root.innerHTML = html + emptyHTML();
+      root.innerHTML = html + draftsHTML() + emptyHTML();
       return;
     }
     const trips = tripInfo();
@@ -458,7 +460,7 @@
     const todayMark = () => {
       placed = true;
       const has = !!data.days[t];
-      return `<div class="today-mark" id="today-mark"><span class="tm-line"></span><span class="tm-label">Hoy · ${fmtShort(t)}</span>${has ? '' : `<button class="tm-add" data-add="${t}">${icon('plus')}¿Algo que contar?</button>`}<span class="tm-line"></span></div>`;
+      return `<div class="today-mark" id="today-mark"><span class="tm-line"></span><span class="tm-label">Hoy · ${fmtShort(t)}</span>${has ? '' : `<button class="tm-add" data-add="${t}">${icon('plus')}¿Algo que contar?</button>`}<span class="tm-line"></span></div>${draftsHTML()}`;
     };
     for (const [m, list] of byMonth) {
       if (!placed && m > tm) html += todayMark();
@@ -487,6 +489,15 @@
     }
     if (!placed) html += todayMark();
     root.innerHTML = html;
+  }
+
+  // Lo que se quedó a medias en el editor, junto a la marca de hoy
+  function draftsHTML() {
+    return Object.entries(readDrafts()).map(([key, st]) => `<div class="draft-card">
+      <p class="eyebrow">Sin guardar · ${fmtShort(st.day)}${st.day.slice(0, 4) === todayISO().slice(0, 4) ? '' : ' ' + st.day.slice(0, 4)}</p>
+      <p class="draft-text">${esc(draftText(st))}</p>
+      <div class="draft-actions"><button class="btn btn-ghost" data-draft-drop="${key}">Descartar</button><button class="btn btn-primary" data-draft="${key}">Seguir</button></div>
+    </div>`).join('');
   }
 
   function onThisDayHTML() {
@@ -897,6 +908,8 @@
         <span class="bar-l">${b.label}</span></div>`).join('')}</div>`;
   }
 
+  let shotData = null; // datos del último resumen pintado, para «Tu año en imágenes»
+
   // Resumen de un año, o de todos (global = true; se llega pasando del último año en el selector)
   function renderResumen() {
     const root = $('#view-resumen');
@@ -994,10 +1007,27 @@
       ];
     }
 
+    // Lo mismo, para las imágenes (imagenes.js)
+    const span = (r) => (r.len > 1 ? `${fmtShort(r.start)} – ${fmtShort(r.end)}` : fmtShort(r.start));
+    const wdTop = wds.indexOf(Math.max(...wds));
+    shotData = {
+      global, year, actual: year === cy, n: keys.length, pct: Math.round((keys.length / totalDays) * 100), desde: global ? keys[0].slice(0, 4) : '',
+      dias: new Map(global ? [] : keys.map((k) => [k, category(data.days[k])])),
+      anios: yearBars.map((b) => ({ y: b.title.slice(0, 4), d: b.d, l: b.l })),
+      noches: lateDays, meses: months, mes: { nombre: MONTHS[busiest], d: months[busiest].d }, racha: best.len,
+      diaSemana: ['Los lunes', 'Los martes', 'Los miércoles', 'Los jueves', 'Los viernes', 'Los sábados', 'Los domingos'][wdTop],
+      personas: ppl.map((r) => ({ name: r.name, n: r.n, h: hue(r.key), ini: initials(r.name) })), nPersonas: idx.people.length, nuevas: newPeople,
+      sitios: plc.map((r) => ({ name: placeName(r), home: r.home, n: r.n })), nSitios: idx.places.length,
+      viajes: (global ? [...tripRuns].sort((a, b) => b.len - a.len) : tripRuns)
+        .map((r) => ({ name: r.name || 'Viaje', cuando: global ? `${r.end.slice(0, 4)} · ${plural(r.len, 'día', 'días')}` : span(r) })),
+      emojis: emojis.map((e) => ({ e: colorEmoji(e.e), n: e.n })), clasicos: top,
+    };
+
     root.innerHTML = `
       <div class="page-head">
         <h2 class="display${global ? ' display-global' : ''}">${title}</h2>
         <p><strong>${plural(keys.length, 'día', 'días')}</strong> con algo que contar · ${Math.round((keys.length / totalDays) * 100)}% de los días${global ? ` desde el ${withYear(keys[0])}` : year === cy ? ' hasta hoy' : ''}</p>
+        ${window.MiAventuraImagenes ? `<button class="btn btn-ghost shots-open" data-action="images">${icon('image')}${global ? 'Todos los años' : 'Tu año'} en imágenes</button>` : ''}
       </div>
       <div class="stats">
         <div class="stat s-late">${icon('moon')}<b>${lateDays}</b><span>${lateDays === 1 ? 'noche' : 'noches'} hasta tarde</span></div>
@@ -1268,18 +1298,117 @@
   });
   $('#move-go').addEventListener('click', () => moveDay($('#move-date').value));
 
-  function openEditor(k, opts = {}) {
-    editing = { day: k, drafts: new Map(), base: new Map(), moves: [] };
+  /* --- borradores ---
+   * Lo que hay en el editor se guarda solo (en este dispositivo) mientras escribes. Si se cierra sin
+   * querer, o Android cierra la app, no se pierde: sigue ahí al volver a abrir ese día y también
+   * aparece junto a la marca de hoy. { día en que se abrió el editor → estado }
+   */
+  function readDrafts() {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFTS_KEY) || '{}') || {};
+      return Object.fromEntries(Object.entries(d).filter(([, s]) => s?.day && Array.isArray(s.days) && Array.isArray(s.news)));
+    } catch (e) { return {}; }
+  }
+  // Devuelve si ha cambiado algo
+  function writeDraft(key, st) {
+    const all = readDrafts();
+    if (!st && !all[key]) return false;
+    if (st) all[key] = st; else delete all[key];
+    try {
+      if (Object.keys(all).length) localStorage.setItem(DRAFTS_KEY, JSON.stringify(all)); else localStorage.removeItem(DRAFTS_KEY);
+    } catch (e) { /* sin sitio: el editor sigue funcionando */ }
+    return true;
+  }
+  const rowData = (row) => {
+    const p = { t: $('.plan-input', row).value };
+    for (const f of ['late', 'star', 'exam']) if ($(`.tg[data-flag="${f}"]`, row).getAttribute('aria-pressed') === 'true') p[f] = true;
+    return p;
+  };
+  const planData = (p) => ({ t: p.t, ...(p.late && { late: true }), ...(p.star && { star: true }), ...(p.exam && { exam: true }) });
+  const draftText = (st) => [...st.news, ...st.days.flatMap(([, d]) => d.rows)].map((p) => p.t.trim()).filter(Boolean).join(' + ') || 'Planes quitados';
+
+  // Lo que hay ahora en el editor, o null si no hay nada distinto de lo guardado
+  function editorState() {
+    const filled = (rows) => rows.map(rowData).filter((p) => p.t.trim());
+    const days = new Map(editing.drafts);
+    days.set(editing.day, { rows: [...savedList.children], trip: tripToggle.checked, tripName: tripName.value });
+    const out = [...days].map(([k, d]) => [k, { rows: filled(d.rows), trip: d.trip, tripName: d.trip ? d.tripName : '' }]);
+    const news = filled([...planList.children]);
+    const changed = out.some(([k, d]) => {
+      const b = editing.base.get(k);
+      if (!b) return d.rows.length > 0;
+      return JSON.stringify([d.rows, d.trip, d.tripName.trim()]) !== JSON.stringify([b.plans.map(planData), !!b.trip, typeof b.trip === 'string' ? b.trip : '']);
+    });
+    return news.length || changed ? { day: editing.day, at: Date.now(), days: out, base: [...editing.base], news, moves: editing.moves } : null;
+  }
+
+  let draftTimer = null;
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    if (editor.open && editing && !editing.done) writeDraft(editing.key, editorState());
+  }
+  for (const type of ['input', 'change', 'click']) {
+    editor.addEventListener(type, () => { clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 300); });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveDraft(); });
+  window.addEventListener('pagehide', saveDraft);
+
+  editor.addEventListener('close', () => {
+    // El aviso de cierre llega con retraso: puede haberse abierto ya otra vez
+    if (editor.open || !editing || editing.done) return;
+    clearTimeout(draftTimer);
+    editing.done = true;
+    const { key, cancelled } = editing;
+    const st = editorState();
+    const had = writeDraft(key, cancelled ? null : st);
+    if (had && view === 'diario') render();
+    if (!st) return;
+    // «Cancelar» lo descarta (con vuelta atrás); cerrar de cualquier otro modo lo deja a medias
+    if (cancelled) toast('Cambios descartados', 'Recuperar', () => { writeDraft(key, st); openEditor(key); }, 8000);
+    else toast('Sin guardar: queda como borrador', 'Seguir', () => openEditor(key), 6000);
+  });
+
+  $('#draft-fresh').addEventListener('click', () => {
+    const { key } = editing;
+    writeDraft(key, null);
+    fillEditor(key);
+  });
+
+  function dropDraft(key) {
+    const st = readDrafts()[key];
+    writeDraft(key, null);
+    render();
+    if (st) toast('Borrador descartado', 'Deshacer', () => { writeDraft(key, st); render(); });
+  }
+
+  // Prepara el editor para un día, con su borrador si lo hay
+  function fillEditor(k) {
+    const st = readDrafts()[k];
+    editing = { key: k, day: k, drafts: new Map(), base: new Map(), moves: [] };
+    planList.replaceChildren();
+    if (st) {
+      for (const [d, x] of st.days) editing.drafts.set(d, { rows: x.rows.map(makeRow), trip: !!x.trip, tripName: x.tripName || '' });
+      editing.base = new Map(st.base);
+      editing.moves = st.moves || [];
+      for (const p of st.news) addPlanRow(p);
+    }
+    const day = st ? st.day : k;
     assistIdx = null;
     assist.hidden = true;
     $('#move-box').hidden = true;
     $('#move-done').hidden = true;
-    dateInput.value = k;
-    planList.replaceChildren();
-    loadDay(k);
+    $('#draft-note').hidden = !st;
+    if (st) $('#draft-note-text').textContent = `Recuperado lo que no guardaste (${ago(st.at)}).`;
+    dateInput.value = day;
+    loadDay(day);
+    return !!st;
+  }
+
+  function openEditor(k, opts = {}) {
+    const recovered = fillEditor(k);
     renderEmojiBar();
     editor.showModal();
-    const focusNew = !data.days[k] || opts.newPlan;
+    const focusNew = !data.days[k] || opts.newPlan || recovered;
     lastInput = focusNew ? $('.plan-input', planList) : $$('.plan-input', savedList).pop();
     if (focusNew && !matchMedia('(pointer: coarse)').matches) lastInput.focus();
   }
@@ -1330,8 +1459,10 @@
       wrote++;
       if (trip && (typeof trip === 'string' || typeof prev?.trip === 'string')) propagateTripName(k, trip, before);
     }
+    const hadDraft = writeDraft(editing.key, null);
+    editing.done = true;
     editor.close();
-    if (!wrote && !removed.length) return;
+    if (!wrote && !removed.length) { if (hadDraft) render(); return; }
     save();
     if (wrote) touchActivity();
     revealDay(editing.day);
@@ -1529,6 +1660,8 @@
   $('#editor-form').addEventListener('submit', (ev) => { ev.preventDefault(); saveEditor(); });
   $('#editor-delete').addEventListener('click', () => {
     const k = editing.day;
+    editing.done = true;
+    writeDraft(editing.key, null);
     editor.close();
     deleteDay(k);
   });
@@ -1759,7 +1892,7 @@
   }
 
   /* ---------- recordatorio ---------- */
-  const APP_VERSION = 'v13'; // mantener igual que VERSION en sw.js
+  const APP_VERSION = 'v14'; // mantener igual que VERSION en sw.js
   const R = window.MiAventuraRecordatorio;
   const REMINDER_MSG = {
     off: 'Te llegará una notificación si pasan esas horas sin que apuntes nada (nunca entre la 1:00 y las 8:00).',
@@ -2048,6 +2181,165 @@
   }
   $('#reminder-diag-wrap').addEventListener('toggle', (ev) => { if (ev.target.open) renderDiagnostics(); });
 
+  /* ---------- «Tal día como hoy» por la mañana (app de Android, ver Recuerdos.java) ----------
+   * Se manda al móvil la lista de días del próximo año en los que hay algo de otros años; él avisa
+   * solo, con la app cerrada. Se renueva al abrir la app y cuando cambia algo.
+   */
+  const MEM_TIME = '10:00';
+  function memoriesList() {
+    const byDay = new Map();
+    for (const k of allKeys()) {
+      const md = k.slice(5);
+      if (!byDay.has(md)) byDay.set(md, []);
+      byDay.get(md).push(k);
+    }
+    const t = todayISO();
+    const out = [];
+    for (let i = 0; i < 366; i++) {
+      const dia = addDays(t, i);
+      const hits = (byDay.get(dia.slice(5)) || []).filter((k) => k.slice(0, 4) < dia.slice(0, 4)).reverse();
+      if (!hits.length) continue;
+      const texto = hits.slice(0, 5).map((k) => {
+        const e = data.days[k];
+        return `Hace ${plural(+dia.slice(0, 4) - +k.slice(0, 4), 'año', 'años')}: ${typeof e.trip === 'string' ? e.trip + ' · ' : ''}${[...entryText(e)].slice(0, 200).join('')}`;
+      }).join('\n');
+      out.push({ dia, ver: hits[0], texto });
+    }
+    return out;
+  }
+
+  // Devuelve { siguiente } o null si la app instalada todavía no sabe hacerlo
+  async function scheduleMemories() {
+    if (!NATIVE) return null;
+    const [hora, minuto] = (prefs.memories?.time || MEM_TIME).split(':').map(Number);
+    try {
+      return await Nativo.aviso.programarRecuerdos(prefs.memories?.on ? { lista: memoriesList(), hora, minuto } : {});
+    } catch (e) {
+      return null;
+    }
+  }
+  let memTimer = null;
+  function scheduleMemoriesSoon() {
+    if (!NATIVE || !prefs.memories?.on) return;
+    clearTimeout(memTimer);
+    memTimer = setTimeout(scheduleMemories, 1000);
+  }
+
+  async function renderMemories() {
+    if (!NATIVE) return;
+    const on = !!prefs.memories?.on;
+    $('#memories-group').hidden = false;
+    $('#memories-toggle').checked = on;
+    $('#memories-time').value = prefs.memories?.time || MEM_TIME;
+    $('#memories-time-row').hidden = !on;
+    $('#memories-test').hidden = !on;
+    const out = $('#memories-status');
+    if (!on) { out.textContent = 'Los días en que otros años hiciste algo, te lo recordaré por la mañana.'; return; }
+    const r = await scheduleMemories();
+    const st = await Nativo.aviso.estado().catch(() => null);
+    out.textContent = !r ? 'Para esto hay que instalar la última versión de la app: pulsa «Buscar actualizaciones» más abajo.'
+      : st && !st.notificaciones ? 'Falta el permiso de notificaciones: actívalo en los ajustes de Android.'
+      : r.siguiente ? `Activado. El próximo, el ${fmtWhen(r.siguiente)}.`
+      : 'Activado. Aún no tienes recuerdos de otros años; empezará cuando los haya.';
+  }
+  function setMemories(patch) {
+    prefs.memories = { on: false, time: MEM_TIME, ...prefs.memories, ...patch };
+    savePrefs();
+  }
+  $('#memories-toggle').addEventListener('change', async (ev) => {
+    setMemories({ on: ev.target.checked });
+    if (ev.target.checked) await nativePermission(); else await scheduleMemories();
+    renderMemories();
+  });
+  $('#memories-time').addEventListener('change', (ev) => {
+    if (/^\d\d:\d\d$/.test(ev.target.value)) setMemories({ time: ev.target.value });
+    renderMemories();
+  });
+  $('#memories-test').addEventListener('click', async () => {
+    const r = memoriesList()[0];
+    const last = allKeys().filter((k) => k <= todayISO()).pop();
+    if (!r && !last) { toast('Todavía no hay ningún recuerdo'); return; }
+    try {
+      await Nativo.aviso.probarRecuerdo(r || { ver: last, texto: `Prueba, con lo último que apuntaste: ${entryText(data.days[last])}` });
+      toast('Aviso enviado');
+    } catch (e) { toast('Primero instala la última versión de la app'); }
+  });
+
+  // Tocado uno de esos avisos: enseñar ese día (lo que hubiera en el editor queda como borrador)
+  function showMemory(day) {
+    if (!data.days[day]) return;
+    const st = editor.open && editorState();
+    if (editor.open) { saveDraft(); editing.done = true; }
+    $$('dialog[open]').forEach((d) => d.close());
+    $('#searchbar').hidden = true;
+    revealDay(day);
+    if (st) { const { key } = editing; toast('Sin guardar: queda como borrador', 'Seguir', () => openEditor(key), 6000); }
+  }
+
+  /* ---------- tu año en imágenes (ver imagenes.js) ---------- */
+  let shots = []; // [{ name, blob, url }]
+  let shotsRun = 0;
+  function clearShots() {
+    shotsRun++;
+    shots.forEach((s) => URL.revokeObjectURL(s.url));
+    shots = [];
+    $('#shots').innerHTML = '';
+  }
+  async function drawShots() {
+    clearShots();
+    const run = shotsRun;
+    const box = $('#shots');
+    box.innerHTML = '<p class="hint">Preparando las imágenes…</p>';
+    $('#shots-all').disabled = true;
+    try {
+      const list = await window.MiAventuraImagenes.dibujar(shotData, { nombres: $('#shots-names').checked });
+      const blobs = await Promise.all(list.map((x) => new Promise((r) => x.canvas.toBlob(r, 'image/png'))));
+      if (run !== shotsRun) return;
+      const base = `mi-aventura-${shotData.global ? 'todo' : shotData.year}`;
+      shots = blobs.map((blob, i) => ({ name: `${base}-${i + 1}-${list[i].id}.png`, blob, url: URL.createObjectURL(blob) }));
+      const verb = canShareFiles() ? 'Compartir' : 'Descargar';
+      box.innerHTML = shots.map((s, i) => `<figure><img src="${s.url}" alt="Imagen ${i + 1} de ${shots.length}" width="1080" height="1920"><button type="button" class="btn btn-ghost" data-shot="${i}">${verb}</button></figure>`).join('');
+      $('#shots-all').textContent = `${verb} las ${shots.length}`;
+      $('#shots-all').disabled = false;
+    } catch (e) {
+      if (run === shotsRun) box.innerHTML = '<p class="hint">No se han podido crear las imágenes.</p>';
+    }
+  }
+  function openShots() {
+    if (!shotData || !window.MiAventuraImagenes) return;
+    $('#shots-title').textContent = shotData.global ? 'Todos tus años en imágenes' : `Tu ${shotData.year} en imágenes`;
+    $('#shots-names-row').hidden = !shotData.personas.length;
+    $('#images').showModal();
+    drawShots();
+  }
+  const canShareFiles = () => NATIVE || (matchMedia('(pointer: coarse)').matches && !!navigator.canShare?.({ files: [new File([''], 'a.png', { type: 'image/png' })] }));
+  const toBase64 = (blob) => new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+  async function shareShots(list) {
+    try {
+      if (NATIVE) {
+        const files = [];
+        for (const s of list) files.push((await Nativo.fs.writeFile({ path: s.name, data: await toBase64(s.blob), directory: 'CACHE' })).uri);
+        await Nativo.share.share({ files, dialogTitle: 'Compartir o guardar en…' });
+      } else if (canShareFiles()) {
+        await navigator.share({ files: list.map((s) => new File([s.blob], s.name, { type: 'image/png' })) });
+      } else for (const s of list) { download(s.blob, s.name); await new Promise((r) => setTimeout(r, 250)); }
+    } catch (e) {
+      if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message || '')) toast('No se han podido compartir las imágenes');
+    }
+  }
+  $('#shots').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-shot]');
+    if (b) shareShots([shots[b.dataset.shot]]);
+  });
+  $('#shots-all').addEventListener('click', () => shareShots(shots));
+  $('#shots-names').addEventListener('change', drawShots);
+  $('#images').addEventListener('close', () => { if (!$('#images').open) clearShots(); });
+
   /* ---------- tema ---------- */
   function applyTheme() {
     const t = prefs.theme || 'auto';
@@ -2060,7 +2352,15 @@
   document.addEventListener('click', (ev) => {
     const t = ev.target;
     const close = t.closest('[data-close]');
-    if (close) { close.closest('dialog').close(); return; }
+    if (close) {
+      if (close.id === 'editor-cancel' && editing) editing.cancelled = true;
+      close.closest('dialog').close();
+      return;
+    }
+    const dr = t.closest('[data-draft]');
+    if (dr) { openEditor(dr.dataset.draft); return; }
+    const drop = t.closest('[data-draft-drop]');
+    if (drop) { dropDraft(drop.dataset.draftDrop); return; }
     const tab = t.closest('.tab');
     if (tab) { setView(tab.dataset.view); return; }
     const act = t.closest('[data-action]');
@@ -2123,6 +2423,7 @@
     else if (a === 'import-paste') openImport('paste');
     else if (a === 'import-json') openImport('json');
     else if (a === 'export-json') exportJSON();
+    else if (a === 'images') openShots();
     else if (a === 'export-text') {
       $('#menu').close();
       $('#text-out').value = toText();
@@ -2156,7 +2457,7 @@
 
   $('#fab').addEventListener('click', openToday);
   $('#today-btn').addEventListener('click', () => scrollToToday(true));
-  $('#menu-btn').addEventListener('click', () => { renderSync(); renderReminder(); renderVersion(); $('#menu').showModal(); });
+  $('#menu-btn').addEventListener('click', () => { renderSync(); renderReminder(); renderMemories(); renderVersion(); $('#menu').showModal(); });
   $('#search-toggle').addEventListener('click', () => toggleSearch());
   $('#search').addEventListener('input', (ev) => {
     query = ev.target.value;
@@ -2513,13 +2814,19 @@
     Nativo.aviso.webOk().catch(() => {});
     document.documentElement.classList.add('native');
     scheduleNative();
+    if (prefs.memories?.on) scheduleMemories();
     // Abierta tocando el recordatorio: al editor de hoy (en frío lo guarda MainActivity; en caliente llega un evento)
     Nativo.aviso.addListener('abrirNuevo', () => { if (!editor.open) openToday(); });
-    Nativo.aviso.consumirAbrirNuevo().then((r) => { if (r?.nuevo && !editor.open) openToday(); }).catch(() => {});
+    Nativo.aviso.addListener('abrirDia', ({ dia }) => showMemory(dia));
+    Nativo.aviso.consumirAbrirNuevo().then((r) => {
+      if (r?.dia) showMemory(r.dia);
+      else if (r?.nuevo && !editor.open) openToday();
+    }).catch(() => {});
     Nativo.app.addListener('backButton', () => { if (!closeTop()) Nativo.app.minimizeApp(); });
     Nativo.app.addListener('resume', () => {
       scheduleNative();
-      if ($('#menu').open) { renderReminder(); if ($('#reminder-diag-wrap').open) renderDiagnostics(); }
+      scheduleMemoriesSoon();
+      if ($('#menu').open) { renderReminder(); renderMemories(); if ($('#reminder-diag-wrap').open) renderDiagnostics(); }
       if (todayISO() !== lastToday) { lastToday = todayISO(); render(); }
     });
     // Versiones nuevas: al abrir y al volver a la app (como mucho cada 30 min)
@@ -2539,6 +2846,7 @@
 
   /* ---------- arranque ---------- */
   applyTheme();
+  history.scrollRestoration = 'manual'; // al recargarse, también se abre por hoy
   render();
   scrollToToday(false);
   Sync.onStatus(renderSync);

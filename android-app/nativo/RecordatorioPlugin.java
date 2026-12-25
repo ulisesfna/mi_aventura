@@ -136,6 +136,11 @@ public class RecordatorioPlugin extends Plugin {
             Recordatorio.abrirNuevo = false;
             notifyListeners("abrirNuevo", new JSObject());
         }
+        if (intent != null && intent.hasExtra(Recuerdos.EXTRA_DIA)) {
+            String dia = intent.getStringExtra(Recuerdos.EXTRA_DIA);
+            intent.removeExtra(Recuerdos.EXTRA_DIA);
+            notifyListeners("abrirDia", new JSObject().put("dia", dia));
+        }
     }
 
     @PluginMethod
@@ -194,7 +199,36 @@ public class RecordatorioPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("nuevo", Recordatorio.abrirNuevo);
         Recordatorio.abrirNuevo = false;
+        r.put("dia", Recuerdos.abrirDia);
+        Recuerdos.abrirDia = null;
         call.resolve(r);
+    }
+
+    // ---------------- «Tal día como hoy» (ver Recuerdos.java) ----------------
+
+    /** { lista: [{ dia, ver, texto }], hora, minuto }, o sin lista para desactivarlo → { siguiente } */
+    @PluginMethod
+    public void programarRecuerdos(PluginCall call) {
+        JSONObject d = null;
+        if (call.getData().optJSONArray("lista") != null) {
+            d = new JSONObject();
+            try {
+                d.put("lista", call.getData().optJSONArray("lista"));
+                d.put("hora", call.getInt("hora", 10));
+                d.put("minuto", call.getInt("minuto", 0));
+            } catch (JSONException e) {
+                call.reject("Lista de recuerdos no válida");
+                return;
+            }
+        }
+        call.resolve(new JSObject().put("siguiente", Recuerdos.programar(getContext(), d)));
+    }
+
+    /** Enseña ya uno de esos avisos ({ ver, texto }), para probarlo */
+    @PluginMethod
+    public void probarRecuerdo(PluginCall call) {
+        Recuerdos.mostrar(getContext(), call.getData());
+        call.resolve();
     }
 
     @PluginMethod
