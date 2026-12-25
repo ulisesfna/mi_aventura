@@ -19,7 +19,9 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // Abierta tocando el recordatorio: la página lo pregunta al arrancar (consumirAbrirNuevo)
         Intent i = getIntent();
-        if (i != null && i.getBooleanExtra(Recordatorio.EXTRA_NUEVO, false)) {
+        // (si se vuelve desde «Recientes», Android repite el mismo aviso ya atendido: no cuenta)
+        boolean repetido = i != null && (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (i != null && !repetido && i.getBooleanExtra(Recordatorio.EXTRA_NUEVO, false)) {
             i.removeExtra(Recordatorio.EXTRA_NUEVO);
             Recordatorio.abrirNuevo = true;
         }

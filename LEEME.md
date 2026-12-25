@@ -57,7 +57,7 @@ Usa **tu servidor de Cloudflare del Calendario** (no hay que tocar nada allí): 
 - ⋯ → **Sincronización → Activar** → escribe tu contraseña (al menos 8 caracteres). La primera vez te pide repetirla para crear la caja; en los demás dispositivos, **la misma contraseña**.
 - Puede ser la misma que la del Calendario o otra: aunque coincidan, son cajas distintas.
 - Después va sola: al abrir la app, unos segundos después de cada cambio y cada 3 minutos.
-- Si cambias cosas en dos dispositivos, se juntan día a día (gana la versión más reciente de cada día; lo borrado se borra en todos). Si editas **el mismo día** en dos sitios sin conexión, se queda la última versión de ese día.
+- Si cambias cosas en dos dispositivos, se juntan día a día (gana la versión más reciente de cada día; lo borrado se borra en todos). Si editas **el mismo día** en dos sitios sin conexión, se queda la última versión de ese día. Si lo del otro dispositivo llega mientras tienes ese día abierto en el editor, al guardar se conservan los planes de los dos.
 - Lo que apuntes en cualquier dispositivo cuenta para el recordatorio de los demás.
 - ⚠️ **Apunta la contraseña en un sitio seguro.** Si la olvidas, lo del servidor no se puede abrir (lo de tus dispositivos sí se mantiene).
 

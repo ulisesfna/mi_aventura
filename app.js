@@ -50,12 +50,29 @@
   const APK_NAME = 'MiAventura.apk';
 
   /* ---------- datos ---------- */
+  // Quita los días que no se pueden mostrar (fecha imposible, planes sin texto): uno solo dejaba la
+  // app en blanco. Devuelve cuántos ha tocado.
+  function cleanDays(days) {
+    let n = 0;
+    for (const [k, e] of Object.entries(days)) {
+      const ok = /^\d{4}-\d{2}-\d{2}$/.test(k) && addDays(k, 0) === k && Array.isArray(e?.plans);
+      const plans = ok ? e.plans.filter((p) => typeof p?.t === 'string' && p.t.trim()) : [];
+      if (ok && plans.length && plans.length === e.plans.length) continue;
+      n++;
+      if (plans.length) days[k] = { ...e, plans }; else delete days[k];
+    }
+    return n;
+  }
   function load() {
-    try {
-      const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (d && d.days && typeof d.days === 'object') return d;
-    } catch (e) { /* datos corruptos: empezar vacío */ }
-    return { app: 'mi-aventura', version: 1, days: {} };
+    const raw = localStorage.getItem(KEY);
+    let d = null;
+    try { d = JSON.parse(raw || 'null'); } catch (e) { /* datos dañados */ }
+    const ok = !!d?.days && typeof d.days === 'object';
+    // Si algo estaba dañado, se guarda aparte tal cual antes de seguir (para poder rescatarlo)
+    if (raw && (!ok || cleanDays(d.days))) {
+      try { localStorage.setItem(KEY + ':danado', raw); } catch (e) { /* sin sitio */ }
+    }
+    return ok ? d : { app: 'mi-aventura', version: 1, days: {} };
   }
   function loadPrefs() {
     try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {}; } catch (e) { return {}; }
@@ -73,27 +90,36 @@
 
   function stampChanges() {
     const now = Date.now();
+    const next = new Map();
     let changed = false;
     for (const [k, e] of Object.entries(data.days)) {
       const prev = lastSaved.get(k);
-      if (prev && prev.c === dayCanon(e)) {
+      const c = dayCanon(e);
+      if (prev && prev.c === c) {
         if (!e.u && prev.u) e.u = prev.u; // mismo contenido reconstruido: conserva su fecha
-        continue;
+      } else {
+        e.u = now;
+        delete data.deleted[k];
+        changed = true;
       }
-      e.u = now;
-      delete data.deleted[k];
-      changed = true;
+      next.set(k, { c, u: e.u });
     }
     for (const k of lastSaved.keys()) {
       if (!data.days[k]) { data.deleted[k] = now; changed = true; }
     }
     const limit = now - 120 * 864e5;
     for (const [k, t] of Object.entries(data.deleted)) if (t < limit) delete data.deleted[k];
-    lastSaved = snapshot();
+    lastSaved = next;
     return changed;
   }
 
+  // Cálculos sobre todo el historial (claves ordenadas, personas, viajes…): se hacen una vez y se
+  // guardan hasta el siguiente cambio en los datos
+  let cache = {};
+  const memo = (name, f) => (name in cache ? cache[name] : (cache[name] = f()));
+
   function persist() {
+    cache = {};
     try { localStorage.setItem(KEY, JSON.stringify(data)); }
     catch (e) { toast('No se ha podido guardar en este dispositivo'); }
   }
@@ -106,14 +132,25 @@
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch (e) { /* sin preferencias */ }
   }
 
-  const allKeys = () => Object.keys(data.days).sort();
+  // Otra pestaña ha guardado: usar sus datos (si no, lo próximo que se guardara aquí los borraría)
+  window.addEventListener('storage', (ev) => {
+    if (ev.key !== KEY || !ev.newValue) return;
+    data = load();
+    data.deleted ||= {};
+    cache = {};
+    lastSaved = snapshot();
+    render();
+  });
+
+  const allKeys = () => memo('keys', () => Object.keys(data.days).sort()); // compartida: no modificarla
   const yearKeys = (y) => allKeys().filter((k) => k.startsWith(y + '-'));
   const isLate = (e) => e.plans.some((p) => p.late);
   const hasFlag = (e, f) => (f === 'trip' ? !!e.trip : e.plans.some((p) => p[f]));
   const category = (e) => (e.trip ? 'trip' : hasFlag(e, 'exam') ? 'exam' : hasFlag(e, 'star') ? 'star' : isLate(e) ? 'late' : 'has');
   const entryText = (e) => e.plans.map((p) => p.t).join(' + ');
 
-  function tripInfo() {
+  const tripInfo = () => memo('trips', findTrips);
+  function findTrips() {
     const keys = allKeys().filter((k) => data.days[k].trip);
     const info = {};
     let run = [];
@@ -342,6 +379,8 @@
     return { people: [...people.values()].map(fin).sort(sort), places: [...places.values()].map(fin).sort(sort) };
   }
 
+  const fullIndex = () => memo('index', () => buildIndex(allKeys()));
+
   const hue = (key) => { let h = 7; for (const c of key) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
   function avatarHTML(name, key, cls = '') {
     const ws = name.split(/\s+/).filter(Boolean);
@@ -398,6 +437,7 @@
   /* ---------- Diario ---------- */
   function renderDiario() {
     const root = $('#view-diario');
+    searchRun++; // si quedaba una búsqueda a medio pintar, ya no hace falta
     if (query || filters.size || who) { renderSearch(root); return; }
     const t = todayISO();
     const [ty, tm] = parts(t);
@@ -477,35 +517,46 @@
     </div>`;
   }
 
+  let searchRun = 0;
   function renderSearch(root) {
     const q = norm(query.trim());
-    const hits = allKeys().reverse().filter((k) => {
+    const hits = allKeys().filter((k) => {
       const e = data.days[k];
       for (const f of filters) if (!hasFlag(e, f)) return false;
       if (who && !e.plans.some((p) => matchWho(meta(p.t), who))) return false;
       return !q || norm(entryText(e)).includes(q) || (typeof e.trip === 'string' && norm(e.trip).includes(q));
-    });
+    }).reverse();
     const card = who ? whoCardHTML(who) : '';
     if (!hits.length) {
       root.innerHTML = card + `<div class="empty small"><h2>Nada por aquí</h2><p>Prueba con otra palabra o quita algún filtro.</p></div>`;
       return;
     }
-    let html = card + (who && !q && !filters.size ? '' : `<p class="result-count">${plural(hits.length, 'día encontrado', 'días encontrados')}</p>`);
-    let group = '';
-    for (const k of hits) {
-      const g = k.slice(0, 7);
-      if (g !== group) {
-        if (group) html += '</section>';
-        group = g;
+    // Mes a mes, a partir de `i`, hasta juntar unos `min` días. Los primeros salen al momento y el
+    // resto en trozos, para que escribir en el buscador vaya fluido con muchos años de historial
+    let i = 0;
+    const chunk = (min) => {
+      let html = '';
+      const end = i + min;
+      while (i < hits.length && i < end) {
+        const g = hits[i].slice(0, 7);
         html += `<section class="month"><header class="month-head"><h2>${MONTHS[+g.slice(5) - 1]} <span class="mh-year">${g.slice(0, 4)}</span></h2></header>`;
+        for (; i < hits.length && hits[i].startsWith(g); i++) html += dayHTML(hits[i], data.days[hits[i]], { q, tripMark: true });
+        html += '</section>';
       }
-      html += dayHTML(k, data.days[k], { q, tripMark: true });
-    }
-    root.innerHTML = html + '</section>';
+      return html;
+    };
+    root.innerHTML = card + (who && !q && !filters.size ? '' : `<p class="result-count">${plural(hits.length, 'día encontrado', 'días encontrados')}</p>`) + chunk(80);
+    const run = searchRun;
+    const more = () => {
+      if (run !== searchRun || i >= hits.length) return;
+      root.insertAdjacentHTML('beforeend', chunk(200));
+      setTimeout(more, 0);
+    };
+    setTimeout(more, 60);
   }
 
   /* ---------- ficha de una persona o un sitio ---------- */
-  function whoEntry(w, idx = buildIndex(allKeys())) {
+  function whoEntry(w, idx = fullIndex()) {
     const k = w.slice(2);
     return (w[0] === 'p' ? idx.people : idx.places).find((r) => r.key === k) || null;
   }
@@ -517,7 +568,7 @@
   const withYear = (k) => `${fmtShort(k)} ${k.slice(0, 4)}`;
 
   function whoCardHTML(w) {
-    const idx = buildIndex(allKeys());
+    const idx = fullIndex();
     const r = whoEntry(w, idx);
     if (!r) return `<div class="card who-card"><p class="muted">Ya no aparece en ningún recuerdo.</p></div>`;
     const isP = w[0] === 'p';
@@ -550,7 +601,7 @@
           count(co, x.key, 1);
         }
         if (isP && m.place && !seen.has('l' + m.place.key)) { seen.add('l' + m.place.key); count(at, m.place.key, 1); }
-        for (const g of graphemes(m.title)) if (EMOJI_RE.test(g)) count(emo, g.replace(/️/g, ''), 1);
+        for (const g of emojisOf(p.t)) count(emo, g.replace(/\ufe0f/g, ''), 1);
       }
     }
     const top = (map, n) => [...map].sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -608,6 +659,13 @@
     if (!personKey(to) || /[+()@]|w\//i.test(to) || EMOJI_RE.test(to)) { toast('Escribe solo el nombre'); return; }
     const isP = w[0] === 'p';
     const key = w.slice(2);
+    // El nombre nuevo tiene que volver a leerse como una sola persona (o sitio); con «Ana y Pau» o
+    // «Sala 2» el texto cambiaría pero la ficha se perdería
+    const probe = meta(`${isP ? 'w/' : 'at'} ${to}`);
+    if (isP ? probe.people.length !== 1 || probe.people[0].key !== personKey(to) : probe.place?.key !== 'x:' + personKey(to)) {
+      toast(isP ? 'Escribe un solo nombre, sin números (p. ej. Ana María)' : 'Escribe el nombre de un sitio, sin números ni comas');
+      return;
+    }
     const before = new Map();
     for (const k of allKeys()) {
       const e = data.days[k];
@@ -658,7 +716,7 @@
     if (!f) return;
     const w = f.dataset.rename;
     const k = personKey(ev.target.value);
-    const idx = buildIndex(allKeys());
+    const idx = fullIndex();
     const other = k && k !== w.slice(w[0] === 'p' ? 2 : 4)
       ? (w[0] === 'p' ? idx.people : idx.places).find((x) => x.key === (w[0] === 'p' ? k : 'x:' + k)) : null;
     const note = f.parentNode.querySelector('.who-note');
@@ -690,7 +748,6 @@
     const counts = new Array(13).fill(0);
     for (const k of yearKeys(year)) counts[+k.slice(5, 7)]++;
     nav.innerHTML = MONTHS_SHORT.map((m, i) => `<button class="mchip" data-jump="${i + 1}" ${counts[i + 1] ? '' : 'disabled'}>${m}</button>`).join('');
-    spy();
   }
 
   function spy() {
@@ -787,19 +844,19 @@
   }
 
   /* ---------- Resumen ---------- */
-  function graphemes(s) {
-    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
-      return [...new Intl.Segmenter('es', { granularity: 'grapheme' }).segment(s)].map((g) => g.segment);
-    }
-    return [...s];
+  const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('es', { granularity: 'grapheme' }) : null;
+  const graphemes = (s) => (segmenter ? [...segmenter.segment(s)].map((g) => g.segment) : [...s]);
+  // Emojis de un plan (se recuerdan junto a lo demás que se lee del texto)
+  function emojisOf(t) {
+    const m = meta(t);
+    return (m.emojis ||= EMOJI_RE.test(t) ? graphemes(t).filter((g) => EMOJI_RE.test(g)) : []);
   }
 
   function emojiCounts(keys) {
     const counts = new Map();
     for (const k of keys) {
       for (const p of data.days[k].plans) {
-        for (const g of graphemes(p.t)) {
-          if (!EMOJI_RE.test(g)) continue;
+        for (const g of emojisOf(p.t)) {
           const key = g.replace(/\ufe0f/g, '');
           const c = counts.get(key) || { e: g, n: 0 };
           c.n++;
@@ -900,7 +957,7 @@
     const plc = idx.places.slice(0, global ? 12 : 8);
     let newPeople = 0;
     if (!global && allKeys()[0] < `${year}-01-01`) {
-      const firstSeen = new Map(buildIndex(allKeys()).people.map((r) => [r.key, r.first]));
+      const firstSeen = new Map(fullIndex().people.map((r) => [r.key, r.first]));
       newPeople = idx.people.filter((r) => firstSeen.get(r.key).startsWith(year + '-')).length;
     }
     const homes = idx.places.filter((r) => r.home).length;
@@ -943,10 +1000,10 @@
         <p><strong>${plural(keys.length, 'día', 'días')}</strong> con algo que contar · ${Math.round((keys.length / totalDays) * 100)}% de los días${global ? ` desde el ${withYear(keys[0])}` : year === cy ? ' hasta hoy' : ''}</p>
       </div>
       <div class="stats">
-        <div class="stat s-late">${icon('moon')}<b>${lateDays}</b><span>noches hasta tarde</span></div>
+        <div class="stat s-late">${icon('moon')}<b>${lateDays}</b><span>${lateDays === 1 ? 'noche' : 'noches'} hasta tarde</span></div>
         <div class="stat s-star">${icon('star')}<b>${stars}</b><span>${stars === 1 ? 'plan destacado' : 'planes destacados'}</span></div>
         <div class="stat s-trip">${icon('plane')}<b>${tripRuns.length}</b><span>${tripRuns.length === 1 ? 'viaje' : 'viajes'} · ${plural(tripKeys.length, 'día', 'días')}</span></div>
-        <div class="stat s-exam">${icon('cap')}<b>${exams}</b><span>exámenes</span></div>
+        <div class="stat s-exam">${icon('cap')}<b>${exams}</b><span>${exams === 1 ? 'examen' : 'exámenes'}</span></div>
       </div>
       <div class="grid2">
         <div class="card">
@@ -988,9 +1045,11 @@
   }
 
   /* ---------- panel lateral (escritorio) ---------- */
+  const wide = matchMedia('(min-width: 1100px)'); // igual que en styles.css: en el móvil no se ve
+  wide.addEventListener?.('change', () => renderAside());
   function renderAside() {
     const aside = $('#aside');
-    if (view !== 'diario') { aside.innerHTML = ''; return; }
+    if (view !== 'diario' || !wide.matches) { aside.innerHTML = ''; return; }
     const keys = yearKeys(year).filter((k) => k <= todayISO());
     aside.innerHTML = `<div class="card">
       <p class="eyebrow">${year} de un vistazo</p>
@@ -1072,7 +1131,7 @@
   const dateInput = $('#editor-date');
   const tripToggle = $('#trip-toggle');
   const tripName = $('#trip-name');
-  let editing = null; // { day, drafts: Map(fecha → { rows, trip, tripName }) }
+  let editing = null; // { day, drafts: Map(fecha → { rows, trip, tripName }), base: Map(fecha → lo guardado al abrirla) }
   let lastInput = null;
 
   function updateDateLabel() {
@@ -1130,7 +1189,7 @@
   }
 
   function renderEmojiBar() {
-    const used = emojiCounts(allKeys()).slice(0, 28).map((e) => e.e);
+    const used = memo('emojis', () => emojiCounts(allKeys())).slice(0, 28).map((e) => e.e);
     const list = used.length >= 8 ? used : [...new Set([...used, ...DEFAULT_EMOJIS])].slice(0, 24);
     $('#emoji-bar').innerHTML = list.map((e) => colorEmoji(e)).map((e) => `<button type="button" class="emo" data-emoji="${esc(e)}">${e}</button>`).join('');
   }
@@ -1140,9 +1199,15 @@
     editing.drafts.set(editing.day, { rows: [...savedList.children], trip: tripToggle.checked, tripName: tripName.value });
   }
 
+  // Recuerda cómo estaba el día al abrirlo, para notar si cambia desde fuera mientras se edita
+  const markBase = (k) => {
+    if (!editing.base.has(k)) editing.base.set(k, data.days[k] ? JSON.parse(JSON.stringify(data.days[k])) : null);
+  };
+
   // Muestra otro día: su borrador si ya se visitó, o lo que tiene guardado
   function loadDay(k) {
     editing.day = k;
+    markBase(k);
     const d = editing.drafts.get(k);
     const e = data.days[k];
     if (d) {
@@ -1162,6 +1227,7 @@
   // Borrador de un día: el que ya exista o uno nuevo a partir de lo guardado
   function draftOf(k) {
     if (!editing.drafts.has(k)) {
+      markBase(k);
       const e = data.days[k];
       editing.drafts.set(k, { rows: (e ? e.plans : []).map(makeRow), trip: !!e?.trip, tripName: typeof e?.trip === 'string' ? e.trip : '' });
     }
@@ -1203,7 +1269,7 @@
   $('#move-go').addEventListener('click', () => moveDay($('#move-date').value));
 
   function openEditor(k, opts = {}) {
-    editing = { day: k, drafts: new Map(), moves: [] };
+    editing = { day: k, drafts: new Map(), base: new Map(), moves: [] };
     assistIdx = null;
     assist.hidden = true;
     $('#move-box').hidden = true;
@@ -1218,11 +1284,25 @@
     if (focusNew && !matchMedia('(pointer: coarse)').matches) lastInput.focus();
   }
 
-  function propagateTripName(k, name) {
+  // El nombre vale para todo el viaje. Los días que cambia quedan en `before`, para poder deshacer
+  function propagateTripName(k, name, before) {
     for (const dir of [-1, 1]) {
-      let c = addDays(k, dir);
-      while (data.days[c]?.trip) { data.days[c].trip = name; c = addDays(c, dir); }
+      for (let c = addDays(k, dir); data.days[c]?.trip; c = addDays(c, dir)) {
+        if (data.days[c].trip === name) continue;
+        if (!before.has(c)) before.set(c, data.days[c]);
+        data.days[c] = { ...data.days[c], trip: name };
+      }
     }
+  }
+
+  // Mientras el editor estaba abierto ha llegado otra versión de ese día (otro dispositivo u otra
+  // pestaña): si aquí no se tocó, vale la que ha llegado; si se tocó, se conservan también los
+  // planes nuevos que traía. Sin esto, guardar borraba lo apuntado en el otro dispositivo.
+  function mergeArrived(base, cur, plans, trip) {
+    const untouched = base ? dayCanon({ plans, trip }) === dayCanon(base) : !plans.length && !trip;
+    if (untouched) return { plans: cur ? [...cur.plans] : [], trip: cur?.trip || null };
+    const known = new Set([...(base?.plans || []), ...plans].map((p) => p.t));
+    return { plans: [...plans, ...(cur?.plans || []).filter((p) => !known.has(p.t))], trip: trip || (!base?.trip && cur?.trip) || null };
   }
 
   // Guarda cada día visitado por separado; lo nuevo va al día elegido al final
@@ -1234,19 +1314,21 @@
     let wrote = 0;
     for (const [k, d] of editing.drafts) {
       let plans = collectPlans(d.rows);
-      if (k === editing.day) plans = plans.concat(collectPlans([...planList.children]));
+      let trip = d.trip ? (d.tripName.trim() || true) : null;
       const prev = data.days[k];
+      const base = editing.base.get(k);
+      if (dayCanon(prev) !== dayCanon(base)) ({ plans, trip } = mergeArrived(base, prev, plans, trip));
+      if (k === editing.day) plans = plans.concat(collectPlans([...planList.children]));
       if (!plans.length) {
         if (prev) { removed.push(k); delete data.days[k]; }
         continue;
       }
       const entry = { plans };
-      const trip = d.trip ? (d.tripName.trim() || true) : null;
       if (trip) entry.trip = trip;
       if (dayCanon(entry) === dayCanon(prev)) continue;
       data.days[k] = entry;
       wrote++;
-      if (typeof trip === 'string') propagateTripName(k, trip);
+      if (trip && (typeof trip === 'string' || typeof prev?.trip === 'string')) propagateTripName(k, trip, before);
     }
     editor.close();
     if (!wrote && !removed.length) return;
@@ -1360,7 +1442,7 @@
     const row = input.closest('.plan-row');
     if (!row) return;
     if (assist.parentNode !== row) $('.plan-tools', row).before(assist);
-    assistIdx ||= buildIndex(allKeys());
+    assistIdx ||= fullIndex();
     const c = caretContext(input);
     const q = norm(c.partial || '');
     let html = '';
@@ -1455,6 +1537,9 @@
   let toastTimer = null;
   function toast(msg, actionLabel, action, ms) {
     const el = $('#toast');
+    // Con una ventana abierta el aviso va dentro de ella: si no, quedaba tapado y no se veía
+    const host = $$('dialog[open]').pop() || document.body;
+    if (el.parentNode !== host) host.append(el);
     el.innerHTML = `<span>${esc(msg)}</span>${actionLabel ? `<button>${esc(actionLabel)}</button>` : ''}`;
     el.hidden = false;
     el.classList.remove('show');
@@ -1535,7 +1620,7 @@
       const paras = await Importer.docxToParagraphs(await f.arrayBuffer());
       showPreview(Importer.analyse(paras, importYear()));
     } catch (err) {
-      importError(err.message || 'No se ha podido leer el archivo.');
+      importError(/^(El archivo|Este navegador|Compresión|No se encontró)/.test(err.message) ? err.message : 'No se ha podido leer el archivo.');
     }
   });
   $('#paste-area').addEventListener('paste', (ev) => {
@@ -1548,10 +1633,9 @@
   });
   $('#paste-area').addEventListener('input', () => { pasted = null; });
   $('#paste-go').addEventListener('click', () => {
-    const paras = pasted?.html
-      ? Importer.htmlToParagraphs(pasted.html)
-      : Importer.textToParagraphs(pasted?.text || $('#paste-area').innerText);
-    showPreview(Importer.analyse(paras, importYear()));
+    const html = pasted?.html;
+    const paras = html ? Importer.htmlToParagraphs(html) : Importer.textToParagraphs(pasted?.text || $('#paste-area').innerText);
+    showPreview(Importer.analyse(paras, importYear(), { marks: !html }));
   });
   $('#json-input').addEventListener('change', async (ev) => {
     const f = ev.target.files[0];
@@ -1559,10 +1643,8 @@
     try {
       const obj = JSON.parse(await f.text());
       if (!obj || typeof obj.days !== 'object') throw new Error();
-      const days = {};
-      for (const [k, e] of Object.entries(obj.days)) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(e?.plans)) days[k] = e;
-      }
+      const days = { ...obj.days };
+      cleanDays(days);
       showPreview({ days, skipped: [] });
     } catch (err) {
       importError('Ese archivo no es una copia de Mi aventura.');
@@ -1677,7 +1759,7 @@
   }
 
   /* ---------- recordatorio ---------- */
-  const APP_VERSION = 'v12'; // mantener igual que VERSION en sw.js
+  const APP_VERSION = 'v13'; // mantener igual que VERSION en sw.js
   const R = window.MiAventuraRecordatorio;
   const REMINDER_MSG = {
     off: 'Te llegará una notificación si pasan esas horas sin que apuntes nada (nunca entre la 1:00 y las 8:00).',
@@ -1735,9 +1817,11 @@
     try {
       // desde + cadaHoras: la app nativa encadena los siguientes avisos con la misma cuenta.
       // dias, cadaDias y plantilla solo los usa una app nativa antigua.
+      // El medio milisegundo es a propósito: las APK hasta la v12 leían estas horas con getDouble,
+      // que en Capacitor devuelve 0 si el número es entero y grande, y no programaban nada.
       return await Nativo.aviso.programar(at
         ? {
-          at, desde: s.lastActivity, cadaHoras: h, titulo: 'Mi aventura',
+          at: at + .5, desde: s.lastActivity + .5, cadaHoras: h, titulo: 'Mi aventura',
           dias: Math.max(1, Math.round((at - s.lastActivity) / 864e5)), cadaDias: Math.max(1, Math.round(h / 24)),
           plantilla: 'Llevas %d días sin apuntar nada. ¿Ha pasado algo que merezca quedarse?',
         }
@@ -1771,7 +1855,7 @@
       if (!s.enabled) text = REMINDER_MSG.off;
       else if (!st?.notificaciones) text = 'Falta el permiso de notificaciones: pulsa «Permitir notificaciones».';
       else if (st.siguiente) text = `Activado. Si no apuntas nada antes, te avisaré el ${fmtWhen(st.siguiente)}.`;
-      else text = 'Activado.';
+      else text = 'Está activado, pero el móvil no ha programado el aviso. Desactívalo y vuelve a activarlo; si sigue igual, busca actualizaciones más abajo.';
     }
     $('#reminder-status').textContent = text;
     const fixes = [];
@@ -2030,6 +2114,8 @@
       const r = d.getBoundingClientRect();
       if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) d.close();
     });
+    // El aviso que estuviera dentro sigue a la vista al cerrar la ventana
+    d.addEventListener('close', () => { const el = $('#toast'); if (d.contains(el)) document.body.append(el); });
   }
 
   function runAction(a) {
@@ -2134,6 +2220,7 @@
 
   // Llega una versión fusionada de otro dispositivo
   function applyRemote(merged) {
+    cleanDays(merged.days);
     data.days = merged.days;
     data.deleted = merged.deleted;
     lastSaved = snapshot();
@@ -2355,15 +2442,15 @@
       return;
     }
     await applyUpdate(u); // descargada: si no se aplica ahora, se usará al volver a abrir la app
-    const busy = !!$('dialog[open]') || document.activeElement?.matches?.('input, textarea, select, [contenteditable]') || document.visibilityState !== 'visible';
+    const isBusy = () => !!$('dialog[open]') || document.activeElement?.matches?.('input, textarea, select, [contenteditable]') || document.visibilityState !== 'visible';
+    const offer = () => toast(`Versión 1.${u.version} descargada`, 'Aplicar ahora', () => Nativo.aviso.aplicarWeb({ build: u.version }).catch(fail), 15000);
     // Recién abierta (da igual si la comprobación vino al arrancar o al «volver» a la app, que en
     // Android también llega al abrirla) y sin nada a medias: recargar ya con la versión nueva
-    if (Date.now() - startedAt < 30000 && !busy) {
+    if (Date.now() - startedAt < 30000 && !isBusy()) {
       toast(`Actualizando a la versión 1.${u.version}…`, null, null, 3000);
-      setTimeout(() => Nativo.aviso.aplicarWeb({ build: u.version }).catch(fail), 1200);
-    } else {
-      toast(`Versión 1.${u.version} descargada`, 'Aplicar ahora', () => Nativo.aviso.aplicarWeb({ build: u.version }).catch(fail), 15000);
-    }
+      // Si justo ahora te has puesto a escribir, no recargar: se perdería lo escrito
+      setTimeout(() => { if (isBusy()) offer(); else Nativo.aviso.aplicarWeb({ build: u.version }).catch(fail); }, 1200);
+    } else offer();
   }
 
   async function renderVersion() {

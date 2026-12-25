@@ -9,7 +9,7 @@ try { importScripts('recordatorio.js'); } catch (e) { /* sin recordatorio, pero 
 const R = self.MiAventuraRecordatorio;
 
 const PREFIX = 'mi-aventura-';
-const VERSION = PREFIX + 'v12'; // mantener igual que APP_VERSION en app.js
+const VERSION = PREFIX + 'v13'; // mantener igual que APP_VERSION en app.js
 const SHELL = [
   './',
   'index.html',
@@ -108,7 +108,7 @@ self.addEventListener('fetch', (event) => {
   if (isFont) {
     event.respondWith(
       caches.open(VERSION).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => {
-        c.put(req, res.clone());
+        if (res.ok || res.type === 'opaque') c.put(req, res.clone());
         return res;
       })))
     );

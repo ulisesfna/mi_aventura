@@ -129,6 +129,16 @@ self.MiAventuraSync = (() => {
   const clearSecrets = () => idb('readwrite', (s) => { s.delete('sync-main'); return s.delete('sync-auth'); }).catch(() => {});
 
   /* ---------- fusión ---------- */
+  // De dos versiones de un día gana la más reciente. Con empate (días anteriores a la
+  // sincronización, sin fecha) gana la más larga: la misma en todos los dispositivos; si cada uno
+  // se quedara con la suya, no llegarían nunca a tener lo mismo
+  function newest(a, b) {
+    const d = (b.u || 0) - (a.u || 0);
+    if (d) return d > 0 ? b : a;
+    const x = JSON.stringify(stable(a));
+    const y = JSON.stringify(stable(b));
+    return y.length > x.length || (y.length === x.length && y > x) ? b : a;
+  }
   function merge(local, remote) {
     const deleted = { ...(remote.deleted || {}) };
     for (const [k, t] of Object.entries(local.deleted || {})) deleted[k] = Math.max(t, deleted[k] || 0);
@@ -139,8 +149,7 @@ self.MiAventuraSync = (() => {
     for (const k of keys) {
       const a = local.days?.[k];
       const b = remote.days?.[k];
-      // Gana el más reciente; con empate se queda el de este dispositivo
-      const win = !b ? a : !a ? b : (b.u || 0) > (a.u || 0) ? b : a;
+      const win = !b ? a : !a ? b : newest(a, b);
       if (deleted[k] && deleted[k] >= (win.u || 0)) continue;
       days[k] = win;
     }
@@ -223,7 +232,8 @@ self.MiAventuraSync = (() => {
         if (r.exists && !r.same) {
           if (JSON.parse(r.data).salt !== b64(main.salt)) throw new WrongPass('La contraseña de sincronización se cambió en otro dispositivo');
           const remote = await decryptPayload(r.data, main.key);
-          merged = merge(adopt ? { days: {}, deleted: {} } : merged, remote);
+          // Lo de este dispositivo se lee ahora: ha podido cambiar mientras se descargaba
+          merged = merge(adopt ? { days: {}, deleted: {} } : hooks.getLocal(), remote);
           if (!same(merged, hooks.getLocal())) hooks.applyRemote(merged);
           upload = !same(merged, remote);
         }

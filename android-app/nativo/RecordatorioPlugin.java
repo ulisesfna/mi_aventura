@@ -140,12 +140,19 @@ public class RecordatorioPlugin extends Plugin {
 
     @PluginMethod
     public void programar(PluginCall call) {
-        long at = call.getDouble("at", 0.0).longValue();
+        // optLong y no getDouble/getLong: una hora en ms no cabe en un Integer, Android la lee como
+        // Long y getDouble devuelve entonces el valor por defecto (0: no se programaba nada)
+        long at = call.getData().optLong("at", 0);
         JSONObject a = null;
         if (at > 0) {
             a = new JSONObject();
             try {
                 a.put("at", at);
+                long desde = call.getData().optLong("desde", 0);
+                if (desde > 0) {
+                    a.put("desde", desde);
+                    a.put("cadaHoras", call.getInt("cadaHoras", 72));
+                }
                 a.put("dias", call.getInt("dias", 3));
                 a.put("cadaDias", call.getInt("cadaDias", 3));
                 a.put("titulo", call.getString("titulo", "Mi aventura"));

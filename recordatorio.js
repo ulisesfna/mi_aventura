@@ -36,8 +36,14 @@ self.MiAventuraRecordatorio = (() => {
     try { return (await run('readonly', (s) => s.get(KEY))) || {}; } catch (e) { return {}; }
   }
   async function update(patch) {
-    const next = { ...(await load()), ...patch };
-    await run('readwrite', (s) => s.put(next, KEY));
+    // Leer y escribir en la misma transacción: dos cambios a la vez (página y service worker, o
+    // guardar y sincronizar) no se pisan
+    let next;
+    await run('readwrite', (s) => {
+      const get = s.get(KEY);
+      get.onsuccess = () => { next = { ...(get.result || {}), ...patch }; s.put(next, KEY); };
+      return get;
+    });
     return next;
   }
 

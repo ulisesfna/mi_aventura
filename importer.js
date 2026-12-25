@@ -170,7 +170,9 @@
   const TRIP_TAG = /\s*\[viaje(?::\s*([^\]]*))?\]\s*$/i;
 
   /* ---------- Párrafos → días ---------- */
-  function analyse(paragraphs, fallbackYear) {
+  // marks: el texto lleva las marcas de «Ver como texto», donde _cursiva_ siempre es examen y los
+  // viajes van con [viaje]; no hay que adivinar nada
+  function analyse(paragraphs, fallbackYear, { marks = false } = {}) {
     let year = fallbackYear;
     const found = [];
     const skipped = [];
@@ -255,7 +257,7 @@
     // Viajes: tramos de días seguidos en cursiva entera con emojis
     const dayNum = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5;
     let i = 0;
-    while (i < list.length) {
+    while (!marks && i < list.length) {
       if (!list[i].allItalic) { i++; continue; }
       let j = i;
       while (j + 1 < list.length && list[j + 1].allItalic && dayNum(list[j + 1].date) - dayNum(list[j].date) === 1) j++;
@@ -274,7 +276,7 @@
           const plan = { t: p.t };
           if (p.late) plan.late = true;
           if (p.star) plan.star = true;
-          if (p.ital && !d.trip) plan.exam = true;
+          if (p.ital && (!d.trip || marks)) plan.exam = true;
           return plan;
         }),
       };

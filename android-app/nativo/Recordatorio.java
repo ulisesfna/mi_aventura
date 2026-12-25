@@ -18,8 +18,11 @@ import org.json.JSONObject;
  * Recordatorio con las alarmas del propio móvil: llega a su hora aunque la app esté cerrada,
  * sin internet ni servidor.
  *
- * La app manda { at (ms), dias, cadaDias, titulo, plantilla } cada vez que apuntas algo.
- * A esa hora se muestra el aviso y, si sigues sin apuntar nada, se repite cada `cadaDias` días.
+ * La app manda { at (ms), desde (ms: lo último que apuntaste), cadaHoras, titulo } cada vez que
+ * apuntas algo. A esa hora se muestra el aviso y, si sigues sin apuntar nada, se repite cada
+ * `cadaHoras` horas contadas desde `desde`; lo que caiga entre la 1:00 y las 8:00 pasa a las 8:00
+ * (igual que nextAfter() en recordatorio.js). Los avisos de una versión antigua de la app
+ * ({ dias, cadaDias, plantilla }) siguen funcionando como antes.
  * Se guarda en SharedPreferences para volver a programarlo tras reiniciar el móvil.
  */
 final class Recordatorio {
@@ -120,9 +123,45 @@ final class Recordatorio {
         }
     }
 
+    private static final int DORMIDO = 1;    // no se avisa entre la 1:00 y las 8:00
+    private static final int DESPIERTO = 8;
+    private static final long HORA = 3600000L;
+
+    /** Lo que caiga de madrugada pasa a las 8:00 */
+    static long despierto(long t) {
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(t);
+        int h = c.get(Calendar.HOUR_OF_DAY);
+        if (h < DORMIDO || h >= DESPIERTO) return t;
+        c.set(Calendar.HOUR_OF_DAY, DESPIERTO);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    /** Siguiente aviso después de `despues`: cada `horas` horas desde `desde` */
+    static long siguienteTras(long desde, int horas, long despues) {
+        long paso = horas * HORA;
+        long k = Math.max(1, (despues - desde) / paso);
+        long t = despierto(desde + k * paso);
+        while (t <= despues) t = despierto(desde + (++k) * paso);
+        return t;
+    }
+
     /** Ha llegado la hora: avisar y dejar programado el siguiente por si sigues sin apuntar nada */
     static void disparar(Context ctx, JSONObject a) {
         mostrar(ctx, ID, a.optString("titulo", "Mi aventura"), texto(a));
+        if (a.has("desde")) {
+            int horas = Math.max(12, a.optInt("cadaHoras", 72));
+            JSONObject sig = copia(a);
+            try {
+                sig.put("at", siguienteTras(a.optLong("desde"), horas, Math.max(a.optLong("at"), System.currentTimeMillis())));
+            } catch (JSONException ignored) {}
+            guardar(ctx, sig);
+            poner(ctx, ID, sig);
+            return;
+        }
         int cada = Math.max(1, a.optInt("cadaDias", 3));
         int dias = a.optInt("dias", cada);
         Calendar c = Calendar.getInstance();
@@ -142,6 +181,13 @@ final class Recordatorio {
     }
 
     static String texto(JSONObject a) {
+        if (a.has("desde")) {
+            // Las horas que han pasado de verdad (igual que text() en recordatorio.js)
+            long h = Math.max(1, (a.optLong("at") - a.optLong("desde")) / HORA);
+            long d = h / 24;
+            String tiempo = h < 48 ? h + " horas" : (h % 24 != 0 ? "más de " + d + " días" : d + " días");
+            return "Llevas " + tiempo + " sin apuntar nada. ¿Ha pasado algo que merezca quedarse?";
+        }
         String p = a.optString("plantilla", "Llevas %d días sin apuntar nada.");
         return p.replace("%d", String.valueOf(a.optInt("dias", 3)));
     }

@@ -28,6 +28,8 @@
   --accent-strong: #B9461F;
   --accent-soft: #F8DFD2;
   --has: #E2A57E;
+  --has-ink: #3F1F0C;
+  --trip-ink: #fff;
   --night: #4B4DB3;
   --night-soft: #E6E6F8;
   --star: #FFD23F;
@@ -66,6 +68,8 @@
     --accent-strong: #F6A27E;
     --accent-soft: #4A2C1F;
     --has: #A8684A;
+    --has-ink: #fff;
+    --trip-ink: #0B2422;
     --night: #8E90F2;
     --night-soft: #262746;
     --star: #F2C640;
@@ -97,6 +101,8 @@
   --accent-strong: #F6A27E;
   --accent-soft: #4A2C1F;
   --has: #A8684A;
+  --has-ink: #fff;
+  --trip-ink: #0B2422;
   --night: #8E90F2;
   --night-soft: #262746;
   --star: #F2C640;
@@ -764,17 +770,19 @@ main { width: 100%; max-width: 720px; margin: 0 auto; min-width: 0; }
   cursor: pointer;
 }
 .yg-c:hover { background: var(--surface-2); }
-.yg-c[class*="c-"] { color: #fff; }
+.yg-c[class*="c-"] { color: var(--cell-ink, #fff); }
 .c-has { background: var(--has); }
 .c-late { background: var(--night); }
 .c-star { background: var(--star); }
-.yg-c.c-star { color: var(--star-ink); }
+.yg-c.c-star { --cell-ink: var(--star-ink); }
+.yg-c.c-has { --cell-ink: var(--has-ink); }
+.yg-c.c-trip { --cell-ink: var(--trip-ink); }
 .c-trip { background: var(--trip); }
 .c-exam { background: var(--exam); }
 .yg-c[class*="c-"]:hover { filter: brightness(1.08); }
 .yg-c.fut[class*="c-"] { opacity: .5; }
 .yg-c.today { box-shadow: 0 0 0 2px var(--accent); color: var(--accent); }
-.yg-c.today[class*="c-"] { color: #fff; }
+.yg-c.today[class*="c-"] { color: var(--cell-ink, #fff); }
 .yg-c.sel { box-shadow: 0 0 0 2px var(--ink); }
 .ycal.compact { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
 .ycal.compact .mcal h4 { font: 700 .66rem/1 var(--font-body); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-2); }
@@ -1062,7 +1070,8 @@ dialog::backdrop { background: rgba(22, 14, 6, .45); -webkit-backdrop-filter: bl
 .reminder-box .switch { align-items: flex-start; line-height: 1.35; }
 .reminder-box .switch-ui { flex-shrink: 0; margin-top: -2px; }
 .reminder-status { margin: 10px 0 0; color: var(--muted); font-size: .85rem; }
-.reminder-box .btn { padding: 8px 14px; font-size: .85rem; background: var(--surface); }
+.reminder-box .btn { padding: 8px 14px; font-size: .85rem; }
+.reminder-box .btn-ghost { background: var(--surface); }
 .reminder-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .reminder-actions:empty { display: none; }
 .reminder-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; font-size: .9rem; font-weight: 600; }
