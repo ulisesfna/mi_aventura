@@ -1704,7 +1704,26 @@
     $('#paste-area').textContent = '';
     $('#docx-input').value = '';
     $('#json-input').value = '';
+    $('#local-backups').innerHTML = '';
     importer.showModal();
+    if (kind === 'json') renderLocalBackups();
+  }
+
+  // Copias que hay en el móvil, para restaurarlas sin buscar el archivo
+  async function renderLocalBackups() {
+    const list = await localBackups();
+    if (!list.length) return;
+    $('#local-backups').innerHTML = `<p class="hint">En ${esc(list[0].place.label)}:</p>${list.map((b, i) => `<button type="button" class="menu-item" data-backup="${i}"><strong>Copia del ${backupWhen(b.name)}</strong><span>${i ? 'La anterior' : 'La más reciente'}</span></button>`).join('')}<p class="hint">O un archivo de otro sitio:</p>`;
+    for (const el of $$('[data-backup]')) el.addEventListener('click', async () => {
+      try { previewBackup(await readBackup(list[el.dataset.backup])); } catch (e) { importError('No se ha podido leer esa copia.'); }
+    });
+  }
+  function previewBackup(text) {
+    const obj = JSON.parse(text);
+    if (!obj || typeof obj.days !== 'object') throw new Error();
+    const days = { ...obj.days };
+    cleanDays(days);
+    showPreview({ days, skipped: [] });
   }
 
   function showPreview(result) {
@@ -1774,11 +1793,7 @@
     const f = ev.target.files[0];
     if (!f) return;
     try {
-      const obj = JSON.parse(await f.text());
-      if (!obj || typeof obj.days !== 'object') throw new Error();
-      const days = { ...obj.days };
-      cleanDays(days);
-      showPreview({ days, skipped: [] });
+      previewBackup(await f.text());
     } catch (err) {
       importError('Ese archivo no es una copia de Mi aventura.');
     }
@@ -1844,18 +1859,92 @@
     return true;
   }
 
-  async function exportJSON() {
-    const body = JSON.stringify({ app: 'mi-aventura', version: 1, exported: new Date().toISOString(), days: data.days }, null, 1);
-    try {
-      if (!(await saveFile(`mi-aventura-${todayISO()}.json`, body, 'application/json'))) return;
-    } catch (err) {
-      toast('No se ha podido guardar la copia');
-      return;
+  /* --- copias en el propio móvil (app de Android, igual que Cuentas Claras) ---
+   * Van a Documentos/Mi aventura: se ven con cualquier explorador de archivos y no se borran al
+   * desinstalar. Desde Android 11 no hace falta permiso (la app solo ve los archivos que creó ella);
+   * si ahí no se puede, van a la carpeta propia de la app.
+   */
+  const BACKUPS_KEPT = 2;
+  // Fecha y hora en el nombre: ordenadas por nombre quedan por antigüedad
+  const BACKUP_NAME = /^mi-aventura-copia-(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)\.json$/;
+  const BACKUP_PLACES = [
+    { directory: 'DOCUMENTS', folder: 'Mi aventura', label: 'Documentos/Mi aventura', survives: true },
+    { directory: 'EXTERNAL', folder: 'Copias', label: 'la carpeta de la app', survives: false },
+  ];
+  const backupAt = (place, name) => ({ path: `${place.folder}/${name}`, directory: place.directory });
+
+  // De la más nueva a la más antigua: [{ name, place, size }]. Cualquier otro archivo se ignora
+  async function localBackups() {
+    if (!NATIVE) return [];
+    const found = [];
+    for (const place of BACKUP_PLACES) {
+      const r = await Nativo.fs.readdir({ path: place.folder, directory: place.directory }).catch(() => null); // aún no hay carpeta
+      for (const f of r?.files || []) if (f.type !== 'directory' && BACKUP_NAME.test(f.name)) found.push({ name: f.name, place, size: f.size });
     }
+    return found.sort((a, b) => (a.name < b.name ? 1 : -1));
+  }
+  const readBackup = async (b) => (await Nativo.fs.readFile({ ...backupAt(b.place, b.name), encoding: 'utf8' })).data;
+  const backupWhen = (name) => {
+    const [, d, h, m] = BACKUP_NAME.exec(name);
+    return `${+d.slice(8)} ${fmtShort(d).split(' ')[1]} ${d.slice(0, 4)}, ${h}:${m}`;
+  };
+
+  // Guarda una copia, comprueba que se lee igual y solo entonces borra las que sobran
+  async function saveLocalBackup(body) {
+    const d = new Date();
+    const name = `mi-aventura-copia-${todayISO()}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.json`;
+    let error = null;
+    for (const place of BACKUP_PLACES) {
+      try {
+        await Nativo.fs.writeFile({ ...backupAt(place, name), data: body, encoding: 'utf8', recursive: true });
+        if ((await readBackup({ place, name })) !== body) throw new Error('La copia no se ha escrito bien');
+      } catch (e) {
+        error = e;
+        await Nativo.fs.deleteFile(backupAt(place, name)).catch(() => {}); // a medias no sirve y ocuparía el sitio de una buena
+        continue;
+      }
+      const others = (await localBackups()).filter((b) => b.name !== name);
+      for (const old of others.slice(BACKUPS_KEPT - 1)) await Nativo.fs.deleteFile(backupAt(old.place, old.name)).catch(() => {});
+      return place;
+    }
+    throw error;
+  }
+
+  const backupBody = () => JSON.stringify({ app: 'mi-aventura', version: 1, exported: new Date().toISOString(), days: data.days }, null, 1);
+  function markBackup() {
     prefs.lastBackup = Date.now();
     savePrefs();
     updateBackupInfo();
-    toast(NATIVE ? 'Copia guardada' : 'Copia descargada');
+  }
+  let backingUp = false;
+  // Copia de seguridad: en la app de Android, en el propio móvil; en la web, a Descargas
+  async function exportJSON() {
+    // Sin nada apuntado no se hace: una copia vacía echaría a una buena
+    if (!allKeys().length) { toast('Aún no hay nada que guardar'); return; }
+    if (backingUp) return;
+    backingUp = true;
+    try {
+      if (NATIVE) {
+        const place = await saveLocalBackup(backupBody());
+        markBackup();
+        toast(`Copia guardada en ${place.label}`, null, null, 4000);
+      } else {
+        download(new Blob([backupBody()], { type: 'application/json' }), `mi-aventura-${todayISO()}.json`);
+        markBackup();
+        toast('Copia descargada');
+      }
+    } catch (err) {
+      if (NATIVE) toast('No se ha podido guardar en el móvil', 'Enviarla', sendBackup, 10000);
+      else toast('No se ha podido guardar la copia');
+    } finally { backingUp = false; }
+  }
+  // Enviarla fuera del móvil (Drive, correo…) con el menú «Compartir»
+  async function sendBackup() {
+    try {
+      if (!(await saveFile(`mi-aventura-${todayISO()}.json`, backupBody(), 'application/json'))) return;
+      markBackup();
+      toast('Copia enviada');
+    } catch (err) { toast('No se ha podido enviar la copia'); }
   }
 
   function toText() {
@@ -1889,10 +1978,15 @@
     $('#backup-info').textContent = last
       ? `Última copia: ${days === 0 ? 'hoy' : days === 1 ? 'ayer' : `hace ${days} días`}.`
       : 'Tus recuerdos se guardan solo en este dispositivo. Haz copias de vez en cuando.';
+    if (NATIVE) {
+      $('#backup-title').textContent = 'Guardar copia de seguridad en el móvil';
+      $('#backup-info').textContent += ` En Documentos/Mi aventura; se quedan las ${BACKUPS_KEPT} últimas.`;
+      $('#backup-send').hidden = false;
+    }
   }
 
   /* ---------- recordatorio ---------- */
-  const APP_VERSION = 'v15'; // mantener igual que VERSION en sw.js
+  const APP_VERSION = 'v16'; // mantener igual que VERSION en sw.js
   const R = window.MiAventuraRecordatorio;
   const REMINDER_MSG = {
     off: 'Te llegará una notificación si pasan esas horas sin que apuntes nada (nunca entre la 1:00 y las 8:00).',
@@ -2447,6 +2541,7 @@
     else if (a === 'import-paste') openImport('paste');
     else if (a === 'import-json') openImport('json');
     else if (a === 'export-json') exportJSON();
+    else if (a === 'send-json') sendBackup();
     else if (a === 'images') openShots();
     else if (a === 'export-text') {
       $('#menu').close();
@@ -2668,9 +2763,12 @@
 
   /* --- versiones nuevas (mismo sistema que Mi calendario) ---
    * Cada vez que se suben cambios, GitHub publica el APK, la app web (web.zip) y version.json.
-   * · Si la parte nativa no ha cambiado, la web nueva se descarga sola y se usa en lugar de la del
-   *   APK, sin instalar nada (ver android-app/nativo/Actualizar.java).
-   * · Si ha cambiado, el APK se descarga e instala desde la propia app.
+   * · La web nueva se descarga sola y se usa en lugar de la del APK, sin instalar nada (ver
+   *   android-app/nativo/Actualizar.java). También si ha cambiado la parte nativa: por eso la web
+   *   tiene que funcionar siempre con los APK anteriores (desde el 1.10) y, si le falta algo nativo,
+   *   avisar solo al usarlo.
+   * · El APK nuevo queda como opcional: se dice una vez y se instala cuando se quiera desde el menú.
+   * · Si una web descargada no llegó a arrancar, no se vuelve a aplicar sola.
    * · Un APK anterior a este sistema solo puede abrir el enlace de descarga (como antes).
    */
   const UPD_KEY = 'mi-aventura:apk-update';
@@ -2689,7 +2787,11 @@
     return buildInfo;
   }
 
-  const saveCheck = () => { try { localStorage.setItem(UPD_KEY, JSON.stringify({ at: Date.now() })); } catch (e) { /* sin guardar */ } };
+  // { at: última comprobación, probada: última web aplicada, apk: { version, url, nativo } pendiente, dicho: su huella si ya se avisó }
+  const readUpd = () => { try { return JSON.parse(localStorage.getItem(UPD_KEY)) || {}; } catch (e) { return {}; } };
+  const saveUpd = (patch) => { try { localStorage.setItem(UPD_KEY, JSON.stringify({ ...readUpd(), ...patch })); } catch (e) { /* sin guardar */ } };
+  const saveCheck = () => saveUpd({ at: Date.now() });
+  const newApk = (info) => { const { apk } = readUpd(); return info?.self && apk?.url && apk.nativo !== info.nativo ? apk : null; };
 
   // ¿Hay versión nueva? null o { version, kind: 'web' | 'apk' | 'link', … }
   async function checkUpdate() {
@@ -2697,10 +2799,10 @@
     if (!info) return null;
     if (info.self) {
       const rel = await Nativo.aviso.buscarVersion();
-      saveCheck();
+      saveUpd({ at: Date.now(), apk: rel.nativo !== info.nativo && rel.build > info.build ? { version: rel.build, url: rel.apk, nativo: rel.nativo } : null });
       if (!(rel.build > Math.max(info.web || 0, info.build || 0))) return null;
-      if (rel.nativo === info.nativo && rel.web) return { version: rel.build, kind: 'web', rel };
-      return { version: rel.build, kind: 'apk', url: rel.apk };
+      if (!rel.web) return { version: rel.build, kind: 'apk', url: rel.apk };
+      return { version: rel.build, kind: 'web', rel, fallida: readUpd().probada === rel.build };
     }
     if (!info.repo) return null;
     const r = await fetch(`https://api.github.com/repos/${info.repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
@@ -2715,12 +2817,19 @@
   // Web: la descarga y, con `now`, recarga la app con ella (si no, se usará al volver a abrirla)
   async function applyUpdate(u, now = false) {
     if (u.kind === 'web') {
-      await Nativo.aviso.bajarWeb({ build: u.rel.build, web: u.rel.web, nativo: u.rel.nativo });
-      if (now) await Nativo.aviso.aplicarWeb({ build: u.rel.build });
+      // El APK solo acepta una web hecha para su misma parte nativa: se le da la suya (ver arriba)
+      await Nativo.aviso.bajarWeb({ build: u.rel.build, web: u.rel.web, nativo: (await getBuildInfo()).nativo });
+      if (now) await useWeb(u);
       return;
     }
     if (u.kind === 'apk') return installApk(u.url);
     location.href = u.url;
+  }
+
+  // Recarga la app con la web descargada. Se apunta antes, para saber después si no llegó a arrancar
+  function useWeb(u) {
+    saveUpd({ probada: u.version });
+    return Nativo.aviso.aplicarWeb({ build: u.version });
   }
 
   // Aviso que se va actualizando (progreso de la descarga) sin volver a animarse
@@ -2747,20 +2856,31 @@
     }
   }
 
-  // Al abrir la app y al volver a ella (como mucho cada 30 min): buscar y descargar la versión nueva
+  // Al abrir la app (siempre) y al volver a ella (como mucho cada 10 min): buscar y descargar la versión nueva
   let updating = false;
-  async function autoUpdate() {
+  let shownAt = startedAt; // cuándo se ha entrado en la app
+  let touchedAt = 0;
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { touchedAt = Date.now(); }, { capture: true, passive: true });
+  async function autoUpdate(opening) {
     if (updating) return;
-    let last = null;
-    try { last = JSON.parse(localStorage.getItem(UPD_KEY)); } catch (e) { /* nada guardado */ }
-    if (last && Date.now() - last.at < 30 * 60e3) return;
+    const since = Date.now() - (readUpd().at || 0);
+    if (since >= 0 && since < (opening ? 60e3 : 10 * 60e3)) return;
     updating = true;
     try { await autoUpdateNow(); } finally { updating = false; }
   }
 
   async function autoUpdateNow() {
     const u = await checkUpdate();
-    if (!u) return;
+    if (!u) {
+      // Solo queda la parte de Android, que es opcional: decirlo una vez y dejarla en el menú
+      const apk = newApk(await getBuildInfo());
+      if (apk && readUpd().dicho !== apk.nativo && !$('dialog[open]')) {
+        saveUpd({ dicho: apk.nativo });
+        toast('Hay novedades para Android. Puedes instalarlas cuando quieras en ⋯ → Versión', null, null, 7000);
+      }
+      return;
+    }
+    if (u.fallida) return; // ya se probó y no arrancó: solo a mano, desde el menú
     const fail = (e) => toast(e?.message || String(e), null, null, 10000);
     if (u.kind !== 'web') {
       toast(`Hay una versión nueva de la app (1.${u.version})`, 'Actualizar', () => applyUpdate(u).catch(fail), 30000);
@@ -2768,13 +2888,14 @@
     }
     await applyUpdate(u); // descargada: si no se aplica ahora, se usará al volver a abrir la app
     const isBusy = () => !!$('dialog[open]') || document.activeElement?.matches?.('input, textarea, select, [contenteditable]') || document.visibilityState !== 'visible';
-    const offer = () => toast(`Versión 1.${u.version} descargada`, 'Aplicar ahora', () => Nativo.aviso.aplicarWeb({ build: u.version }).catch(fail), 15000);
-    // Recién abierta (da igual si la comprobación vino al arrancar o al «volver» a la app, que en
-    // Android también llega al abrirla) y sin nada a medias: recargar ya con la versión nueva
-    if (Date.now() - startedAt < 30000 && !isBusy()) {
+    const offer = () => toast(`Versión 1.${u.version} descargada`, 'Aplicar ahora', () => useWeb(u).catch(fail), 15000);
+    // Se acaba de entrar (al abrirla, o al volver sin haber tocado nada aún) y no hay nada a medias:
+    // recargar ya con la versión nueva, sin preguntar
+    const fresh = Date.now() - startedAt < 30000 || (Date.now() - shownAt < 30000 && touchedAt < shownAt);
+    if (fresh && !isBusy()) {
       toast(`Actualizando a la versión 1.${u.version}…`, null, null, 3000);
       // Si justo ahora te has puesto a escribir, no recargar: se perdería lo escrito
-      setTimeout(() => { if (isBusy()) offer(); else Nativo.aviso.aplicarWeb({ build: u.version }).catch(fail); }, 1200);
+      setTimeout(() => { if (isBusy()) offer(); else useWeb(u).catch(fail); }, 1200);
     } else offer();
   }
 
@@ -2791,9 +2912,18 @@
     const apk = b?.self && b.web && b.web !== b.build ? ` · app instalada: 1.${b.build}` : '';
     $('#update-state').textContent = v ? `Versión 1.${v}${b.date ? ` (${b.date})` : ''}${apk}` : 'App de Android';
     if (b?.self) {
-      $('#update-hint').textContent = 'Las novedades se descargan solas al abrir la app. Solo cuando cambia la parte de Android hay que instalarla (desde aquí, sin pasar por el navegador).';
+      $('#update-hint').textContent = 'Las novedades se ponen solas al abrir la app, sin instalar nada.';
       $('#update-hint').hidden = false;
+      offerApk(newApk(b));
     }
+  }
+
+  // La parte de Android nueva, para instalarla cuando se quiera
+  function offerApk(apk) {
+    $('#update-get').hidden = !apk;
+    if (!apk) return;
+    $('#update-hint').textContent = 'La app está al día. Hay además novedades de la parte de Android (avisos, galería…): son opcionales y sí hay que instalarlas.';
+    $('#update-get').onclick = () => installApk(apk.url).catch((e) => { $('#update-state').textContent = e?.message || String(e); });
   }
 
   $('#update-check').addEventListener('click', async () => {
@@ -2805,6 +2935,7 @@
         const u = await checkUpdate();
         if (!u) {
           out.textContent = `Tienes la última versión (1.${b?.web || b?.build}).`;
+          offerApk(newApk(b));
         } else if (u.kind === 'web') {
           out.textContent = `Actualizando a la versión 1.${u.version}…`;
           await applyUpdate(u, true);
@@ -2855,8 +2986,12 @@
     });
     // Versiones nuevas: al abrir y al volver a la app (como mucho cada 30 min)
     Nativo.aviso.addListener('instalacion', ({ error }) => error && toast(error, null, null, 10000));
-    setTimeout(() => autoUpdate().catch(() => {}), 4000);
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && autoUpdate().catch(() => {}));
+    setTimeout(() => autoUpdate(true).catch(() => {}), 1500);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      shownAt = Date.now();
+      autoUpdate().catch(() => {});
+    });
   }
 
   // En la web servida desde GitHub Pages: enlace para descargar la app de Android

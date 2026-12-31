@@ -99,12 +99,12 @@ Enlace fijo de descarga: **`https://github.com/TU-USUARIO/TU-REPOSITORIO/release
 **Actualizar:** sube los archivos cambiados a GitHub como siempre. En ~5 minutos GitHub publica la versión nueva (el APK, la app web `web.zip` y `version.json`) y la app se actualiza sola, sin pasar por el navegador (igual que el Calendario):
 
 - **Casi siempre** (solo cambia la app web): al abrir la app descarga la versión nueva y se recarga con ella en unos segundos («Actualizando a la versión 1.N…»). No se instala nada. Si una versión descargada no llegara a arrancar, al volver a abrir la app se vuelve sola a la que trae el APK.
-- **Si cambia la parte de Android** (`android-app/`): aviso «Hay una versión nueva de la app → Actualizar». La app descarga el APK y abre el instalador de Android directamente (la primera vez pide permitir que *Mi aventura* instale apps). Al acabar, una notificación la vuelve a abrir de un toque.
+- **Si cambia la parte de Android** (`android-app/nativo`, `parchear.py`, `package.json`, `capacitor.config.json` o `apk.yml`): la app web se actualiza sola igualmente y lo nuevo de Android queda como **opcional**. Se avisa una vez y se instala cuando quieras desde ⋯ → **Versión → Descargar e instalar** (ahí Android sí pide confirmación).
 - También a mano: ⋯ → **Versión → Buscar actualizaciones**.
 
 Siempre se instala encima y **tus recuerdos se conservan**. Si cambias `android-app/apk.yml`, pégalo también en `.github/workflows/apk.yml` (es el que usa GitHub).
 
-**Copias en la app:** «Descargar copia de seguridad» abre el menú *Compartir* de Android: guárdala en Drive, en Archivos o mándatela por correo.
+**Copias en la app:** ⋯ → **Guardar copia de seguridad en el móvil** la deja en `Documentos/Mi aventura`, sin preguntar nada. Se quedan las **2 últimas**: al hacer otra, se borra la más antigua. Siguen ahí aunque desinstales la app. Para recuperarlas: ⋯ → **Restaurar una copia de seguridad**. Si pierdes el móvil se pierden también, así que de vez en cuando usa **Enviar una copia a otro sitio** (Drive, correo…) o ten activada la sincronización.
 
 ## Copias de seguridad
 

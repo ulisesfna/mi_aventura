@@ -9,7 +9,7 @@ try { importScripts('recordatorio.js'); } catch (e) { /* sin recordatorio, pero 
 const R = self.MiAventuraRecordatorio;
 
 const PREFIX = 'mi-aventura-';
-const VERSION = PREFIX + 'v15'; // mantener igual que APP_VERSION en app.js
+const VERSION = PREFIX + 'v16'; // mantener igual que APP_VERSION en app.js
 const SHELL = [
   './',
   'index.html',

@@ -159,7 +159,8 @@
     </div>
     <div class="menu-group">
       <h3>Guardar</h3>
-      <button class="menu-item" data-action="export-json"><strong>Descargar copia de seguridad</strong><span id="backup-info">Tus recuerdos se guardan en este dispositivo.</span></button>
+      <button class="menu-item" data-action="export-json"><strong id="backup-title">Descargar copia de seguridad</strong><span id="backup-info">Tus recuerdos se guardan en este dispositivo.</span></button>
+      <button class="menu-item" data-action="send-json" id="backup-send" hidden><strong>Enviar una copia a otro sitio</strong><span>A Drive, por correo… Por si pierdes el móvil.</span></button>
       <button class="menu-item" data-action="export-text"><strong>Ver como texto</strong><span>El formato de siempre, para copiar o guardar.</span></button>
     </div>
     <div class="menu-group">
@@ -290,9 +291,10 @@
         <p class="hint">Si al pegar se conservan negritas y cursivas, se convierten en noches y exámenes/viajes. Si no, podrás marcarlos después.</p>
         <button class="btn btn-primary" id="paste-go">Analizar texto</button>
       </div>
+      <div id="local-backups"></div>
       <div id="import-json-box" class="drop" hidden>
         <input type="file" id="json-input" accept=".json,application/json,text/plain,application/octet-stream">
-        <label for="json-input" class="drop-label"><strong>Elige la copia (.json)</strong><span>Exportada desde «Descargar copia de seguridad».</span></label>
+        <label for="json-input" class="drop-label"><strong>Elige la copia (.json)</strong><span>Una copia de seguridad hecha con esta app.</span></label>
       </div>
       <label class="field-inline">Año si el texto no lo indica <input type="number" id="import-year" min="1990" max="2100" inputmode="numeric"></label>
       <p class="import-error" id="import-error" role="alert" hidden></p>
