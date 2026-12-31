@@ -334,17 +334,82 @@ window.MiAventuraImagenes = (() => {
     return c;
   }
 
-  // Devuelve [{ id, canvas }]. Las láminas sin datos no salen.
-  async function dibujar(s, { nombres = true } = {}) {
+  // Láminas de un resumen, en lienzos. Las que no tienen datos no salen.
+  async function dibujar(s, nombres) {
     // Las fuentes tienen que estar cargadas antes de pintar; sin conexión se usa la del sistema
-    const listo = Promise.all([document.fonts.load(`700 100px ${SERIF}`, 'Año'), document.fonts.load(`600 50px ${SERIF}`, 'Año'), document.fonts.load("50px 'Emoji Color'", '🎉')]);
-    await Promise.race([listo.catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
+    let completo = false;
+    const letra = Promise.all([document.fonts.load(`700 100px ${SERIF}`, 'Año'), document.fonts.load(`600 50px ${SERIF}`, 'Año')])
+      .then((r) => { completo = r.every((f) => f.length); }, () => {});
+    const emoji = document.fonts.load("50px 'Emoji Color'", '🎉').catch(() => {});
+    await Promise.race([Promise.all([letra, emoji]), new Promise((r) => setTimeout(r, 2500))]);
+    const bien = completo; // tal como se va a pintar
     const out = [['portada', portada(s)], s.global ? ['anios', anios(s)] : ['calendario', calendario(s)], ['noches', noches(s)]];
     if (s.personas.length) out.push(['personas', personas(s, nombres)]);
     if (s.viajes.length || s.sitios.length) out.push(['sitios', sitios(s, nombres)]);
     if (s.emojis.length || s.clasicos.length) out.push(['emojis', emojis(s)]);
-    return out.map(([id, c]) => ({ id, canvas: c.canvas }));
+    return { completo: bien, laminas: out.map(([id, c]) => ({ id, canvas: c.canvas })) };
   }
 
-  return { dibujar };
+  /* ---------- láminas guardadas ----------
+   * Se guardan en este dispositivo (IndexedDB) junto a los datos con los que se dibujaron. Mientras
+   * esos datos sean los mismos se reutilizan; si cambia algo del resumen, se vuelven a dibujar.
+   * Una entrada por año (o «todo») y por con/sin nombres; las que hace más que no se abren se borran.
+   */
+  const DISENO = 1; // súbelo al cambiar el dibujo de las láminas, para que no salgan las antiguas
+  const INDICE = 'laminas'; // { clave: última vez que se abrió }
+  const MAX = 12; // conjuntos guardados (unos 5 MB cada uno)
+
+  function almacen(modo, fn) {
+    return new Promise((ok, mal) => {
+      const req = indexedDB.open('mi-aventura', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onerror = () => mal(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const fin = (f, v) => { db.close(); f(v); };
+        const tx = db.transaction('kv', modo);
+        const r = {};
+        tx.oncomplete = () => fin(ok, r.valor);
+        tx.onabort = () => fin(mal, tx.error);
+        fn(tx.objectStore('kv'), r);
+      };
+    });
+  }
+  const leer = (clave) => almacen('readonly', (kv, r) => {
+    const q = kv.get(clave);
+    q.onsuccess = () => { r.valor = q.result; };
+  });
+  // Apunta que se ha abierto, guarda las láminas si se dan y borra las que sobren
+  const anotar = (clave, valor) => almacen('readwrite', (kv) => {
+    if (valor) kv.put(valor, clave);
+    const q = kv.get(INDICE);
+    q.onsuccess = () => {
+      const uso = { ...q.result, [clave]: Date.now() };
+      for (const k of Object.keys(uso).sort((a, b) => uso[b] - uso[a]).slice(MAX)) { kv.delete(k); delete uso[k]; }
+      kv.put(uso, INDICE);
+    };
+  });
+
+  // Devuelve { laminas: [{ id, blob }], guardadas }: guardadas = ya estaban hechas.
+  // `alDibujar` avisa si hay que hacerlas (tarda un poco).
+  async function crear(s, { nombres = true, alDibujar } = {}) {
+    if (!s.personas.length && !s.sitios.length) nombres = true; // saldrían iguales
+    const clave = `${INDICE}:${s.global ? 'todo' : s.year}:${nombres ? 'nombres' : 'iniciales'}`;
+    const datos = JSON.stringify([DISENO, { ...s, dias: [...s.dias] }]);
+    const antes = await leer(clave).catch(() => null);
+    if (antes?.datos === datos) {
+      anotar(clave).catch(() => {});
+      return { laminas: antes.laminas, guardadas: true };
+    }
+    alDibujar?.();
+    const { completo, laminas } = await dibujar(s, nombres);
+    const out = await Promise.all(laminas.map(({ id, canvas }) => new Promise((ok, mal) => {
+      canvas.toBlob((blob) => (blob ? ok({ id, blob }) : mal(new Error('Sin memoria'))), 'image/png');
+    })));
+    // Si la letra del título no ha cargado (sin conexión) no se guardan: la próxima vez saldrán bien
+    if (completo) await anotar(clave, { datos, laminas: out }).catch(() => {});
+    return { laminas: out, guardadas: false };
+  }
+
+  return { crear };
 })();

@@ -855,7 +855,8 @@ main { width: 100%; max-width: 720px; margin: 0 auto; min-width: 0; }
 .shots::-webkit-scrollbar { display: none; }
 .shots figure { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 0; scroll-snap-align: start; }
 .shots img { display: block; width: auto; height: min(46vh, 520px); aspect-ratio: 9 / 16; border-radius: 18px; box-shadow: var(--shadow); }
-.shots .btn { padding: 9px 16px; font-size: .88rem; }
+.shot-actions { display: flex; gap: 6px; }
+.shots .btn { padding: 9px 13px; font-size: .88rem; }
 
 .trip-list { margin: 0; padding: 0; list-style: none; }
 .trip-list button {

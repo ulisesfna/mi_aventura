@@ -40,6 +40,8 @@
       <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4" fill="currentColor"/><path d="M2.5 19.5c.4-3.6 3.1-5.8 6.5-5.8s6.1 2.2 6.5 5.8z" fill="currentColor"/><circle cx="17" cy="9" r="2.7" fill="currentColor" opacity=".65"/><path d="M16.2 13.9c3.1-.3 5 1.6 5.4 4.6h-4.3c-.2-1.8-.6-3.3-1.1-4.6z" fill="currentColor" opacity=".65"/></symbol>
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7v8.5a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1z" fill="currentColor"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 2.5a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2z" fill="currentColor" fill-rule="evenodd"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 19.5h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="m8.6 10.7 6.8-3.9m-6.8 6.5 6.8 3.9" stroke="currentColor" stroke-width="1.9" fill="none"/><circle cx="6.2" cy="12" r="2.7" fill="currentColor"/><circle cx="17.8" cy="5.5" r="2.7" fill="currentColor"/><circle cx="17.8" cy="18.5" r="2.7" fill="currentColor"/></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" stroke="currentColor" stroke-width="1.9" fill="none"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="m4.5 17.5 5-4.5 3.3 3 2.7-2.4 4 3.9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
       <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5Z" fill="currentColor"/><path d="M19 15.5c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3Z" fill="currentColor" opacity=".7"/></symbol>
     </defs>
@@ -320,7 +322,7 @@
     <div class="shots" id="shots"></div>
     <label class="switch" id="shots-names-row"><input type="checkbox" id="shots-names" checked><span class="switch-ui"></span>Mostrar nombres de personas</label>
     <p class="hint">Se crean en tu dispositivo y no salen de él hasta que las compartas.</p>
-    <div class="sheet-foot"><span class="spacer"></span><button type="button" class="btn btn-primary" id="shots-all">Compartir todas</button></div>
+    <div class="sheet-foot"><span class="spacer"></span><button type="button" class="btn btn-ghost" id="shots-share">Compartir todas</button><button type="button" class="btn btn-primary" id="shots-save">Descargar todas</button></div>
   </dialog>
 
   <!-- Texto -->

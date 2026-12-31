@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Base64;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -229,6 +230,25 @@ public class RecordatorioPlugin extends Plugin {
     public void probarRecuerdo(PluginCall call) {
         Recuerdos.mostrar(getContext(), call.getData());
         call.resolve();
+    }
+
+    // ---------------- Imágenes (ver Galeria.java) ----------------
+
+    /** Guarda un PNG en la galería ({ nombre, datos: base64 }) */
+    @PluginMethod
+    public void guardarImagen(PluginCall call) {
+        if (!Galeria.disponible()) {
+            call.reject("Este Android es demasiado antiguo", "ANTIGUO");
+            return;
+        }
+        try {
+            byte[] png = Base64.decode(call.getString("datos", ""), Base64.DEFAULT);
+            if (png.length == 0) throw new java.io.IOException("Imagen vacía");
+            Galeria.guardar(getContext(), call.getString("nombre", "mi-aventura.png"), png);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject(mensaje(e));
+        }
     }
 
     @PluginMethod

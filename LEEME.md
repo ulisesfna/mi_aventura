@@ -31,7 +31,7 @@ Lo que escribes en el editor se guarda solo como **borrador** en ese dispositivo
 
 ## Tu año en imágenes
 
-En **Resumen** → **Tu año en imágenes** (o **Todos los años en imágenes**) se crean unas láminas verticales, del tamaño de las historias, para compartirlas o guardarlas sueltas o todas juntas. Con «Mostrar nombres de personas» apagado salen solo las iniciales y «Una casa» en vez de «Casa de Lau» (los nombres de los viajes y de los demás sitios sí salen). Se dibujan en el dispositivo; no se envía nada.
+En **Resumen** → **Tu año en imágenes** (o **Todos los años en imágenes**) se crean unas láminas verticales, del tamaño de las historias, para **descargarlas** o **compartirlas**, sueltas o todas juntas. En la app de Android las descargadas van a la galería, al álbum «Mi aventura»; en la web, a Descargas. Una vez hechas se quedan guardadas en el dispositivo: mientras no cambie nada de lo que sale en ese resumen, se abren al momento sin volver a dibujarse. Con «Mostrar nombres de personas» apagado salen solo las iniciales y «Una casa» en vez de «Casa de Lau» (los nombres de los viajes y de los demás sitios sí salen). Se dibujan en el dispositivo; no se envía nada.
 
 ## Tal día como hoy (app de Android)
 

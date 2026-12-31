@@ -1892,7 +1892,7 @@
   }
 
   /* ---------- recordatorio ---------- */
-  const APP_VERSION = 'v14'; // mantener igual que VERSION en sw.js
+  const APP_VERSION = 'v15'; // mantener igual que VERSION en sw.js
   const R = window.MiAventuraRecordatorio;
   const REMINDER_MSG = {
     off: 'Te llegará una notificación si pasan esas horas sin que apuntes nada (nunca entre la 1:00 y las 8:00).',
@@ -2289,18 +2289,24 @@
     clearShots();
     const run = shotsRun;
     const box = $('#shots');
-    box.innerHTML = '<p class="hint">Preparando las imágenes…</p>';
-    $('#shots-all').disabled = true;
+    const share = canShareFiles();
+    const names = $('#shots-names').checked;
+    $('#shots-share').hidden = !share;
+    $('#shots-share').disabled = $('#shots-save').disabled = true;
     try {
-      const list = await window.MiAventuraImagenes.dibujar(shotData, { nombres: $('#shots-names').checked });
-      const blobs = await Promise.all(list.map((x) => new Promise((r) => x.canvas.toBlob(r, 'image/png'))));
+      // Si ya se hicieron y no ha cambiado nada de ese resumen, salen las guardadas al momento
+      const { laminas } = await window.MiAventuraImagenes.crear(shotData, {
+        nombres: names,
+        alDibujar: () => { if (run === shotsRun) box.innerHTML = '<p class="hint">Preparando las imágenes…</p>'; },
+      });
       if (run !== shotsRun) return;
       const base = `mi-aventura-${shotData.global ? 'todo' : shotData.year}`;
-      shots = blobs.map((blob, i) => ({ name: `${base}-${i + 1}-${list[i].id}.png`, blob, url: URL.createObjectURL(blob) }));
-      const verb = canShareFiles() ? 'Compartir' : 'Descargar';
-      box.innerHTML = shots.map((s, i) => `<figure><img src="${s.url}" alt="Imagen ${i + 1} de ${shots.length}" width="1080" height="1920"><button type="button" class="btn btn-ghost" data-shot="${i}">${verb}</button></figure>`).join('');
-      $('#shots-all').textContent = `${verb} las ${shots.length}`;
-      $('#shots-all').disabled = false;
+      shots = laminas.map(({ id, blob }, i) => ({ name: `${base}-${i + 1}-${id}${names ? '' : '-sin-nombres'}.png`, blob, url: URL.createObjectURL(blob) }));
+      box.innerHTML = shots.map((s, i) => `<figure><img src="${s.url}" alt="Imagen ${i + 1} de ${shots.length}" width="1080" height="1920">
+        <div class="shot-actions"><button type="button" class="btn btn-ghost" data-shot-save="${i}">${icon('download')}Descargar</button>${share ? `<button type="button" class="btn btn-ghost" data-shot-share="${i}" aria-label="Compartir esta imagen" title="Compartir">${icon('share')}</button>` : ''}</div></figure>`).join('');
+      $('#shots-save').textContent = `Descargar las ${shots.length}`;
+      $('#shots-share').textContent = `Compartir las ${shots.length}`;
+      $('#shots-share').disabled = $('#shots-save').disabled = false;
     } catch (e) {
       if (run === shotsRun) box.innerHTML = '<p class="hint">No se han podido crear las imágenes.</p>';
     }
@@ -2324,19 +2330,37 @@
       if (NATIVE) {
         const files = [];
         for (const s of list) files.push((await Nativo.fs.writeFile({ path: s.name, data: await toBase64(s.blob), directory: 'CACHE' })).uri);
-        await Nativo.share.share({ files, dialogTitle: 'Compartir o guardar en…' });
-      } else if (canShareFiles()) {
-        await navigator.share({ files: list.map((s) => new File([s.blob], s.name, { type: 'image/png' })) });
-      } else for (const s of list) { download(s.blob, s.name); await new Promise((r) => setTimeout(r, 250)); }
+        await Nativo.share.share({ files, dialogTitle: 'Compartir en…' });
+      } else await navigator.share({ files: list.map((s) => new File([s.blob], s.name, { type: 'image/png' })) });
     } catch (e) {
       if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message || '')) toast('No se han podido compartir las imágenes');
     }
   }
+  // Guardar en el dispositivo: en la app de Android, a la galería (Galeria.java); en la web, a Descargas
+  async function saveShots(list, btn) {
+    btn.disabled = true;
+    try {
+      if (NATIVE) for (const s of list) await Nativo.aviso.guardarImagen({ nombre: s.name, datos: await toBase64(s.blob) });
+      else for (const [i, s] of list.entries()) {
+        if (i) await new Promise((r) => setTimeout(r, 300)); // seguidas, el navegador se salta alguna
+        download(s.blob, s.name);
+      }
+      const n = list.length;
+      toast(NATIVE ? `${n === 1 ? 'Guardada' : `Guardadas las ${n}`} en la galería, en «Mi aventura»` : n === 1 ? 'Imagen descargada' : `${n} imágenes descargadas`);
+    } catch (e) {
+      const old = e?.code === 'UNIMPLEMENTED' ? 'Primero instala la última versión de la app' : e?.code === 'ANTIGUO' ? 'Tu Android no lo permite: usa «Compartir»' : '';
+      toast(old || 'No se han podido guardar las imágenes');
+    }
+    btn.disabled = false;
+  }
   $('#shots').addEventListener('click', (ev) => {
-    const b = ev.target.closest('[data-shot]');
-    if (b) shareShots([shots[b.dataset.shot]]);
+    const save = ev.target.closest('[data-shot-save]');
+    const share = ev.target.closest('[data-shot-share]');
+    if (save) saveShots([shots[save.dataset.shotSave]], save);
+    else if (share) shareShots([shots[share.dataset.shotShare]]);
   });
-  $('#shots-all').addEventListener('click', () => shareShots(shots));
+  $('#shots-save').addEventListener('click', (ev) => saveShots(shots, ev.currentTarget));
+  $('#shots-share').addEventListener('click', () => shareShots(shots));
   $('#shots-names').addEventListener('change', drawShots);
   $('#images').addEventListener('close', () => { if (!$('#images').open) clearShots(); });
 
